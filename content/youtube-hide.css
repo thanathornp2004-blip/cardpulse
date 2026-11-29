@@ -1,0 +1,5 @@
+/* Hide YouTube's native caption visually while keeping it in the DOM for MutationObserver */
+body.submine-active .ytp-caption-window-container {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

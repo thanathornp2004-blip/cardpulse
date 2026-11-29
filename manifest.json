@@ -1,0 +1,51 @@
+{
+  "manifest_version": 3,
+  "name": "LingoSub — YouTube Subtitle Translator & Anki",
+  "version": "0.1.0",
+  "description": "Hover English subtitles on YouTube to see instant Thai & English definitions and double-click words to create Anki flashcards.",
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://translate.googleapis.com/*",
+    "https://translate.google.com/*",
+    "https://api.mymemory.translated.net/*",
+    "https://api.dictionaryapi.dev/*"
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "LingoSub — Anki Settings",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://m.youtube.com/*"
+      ],
+      "js": [
+        "content/adapters/youtube.js",
+        "content/overlay.js"
+      ],
+      "css": [
+        "content/youtube-hide.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

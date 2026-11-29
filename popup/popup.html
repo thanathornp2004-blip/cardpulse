@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LingoSub</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <header class="header">
+        <div class="brand">
+          <img src="../icons/icon-48.png" alt="LingoSub" class="logo" width="26" height="26" />
+          <div class="brand-text">
+            <h1>LingoSub</h1>
+            <p class="subtitle">YouTube → Anki</p>
+          </div>
+        </div>
+        <span id="ankiBadge" class="badge badge-idle">
+          <span class="dot" aria-hidden="true"></span>
+          <span class="badge-label">รอตรวจสอบ</span>
+        </span>
+      </header>
+
+      <section class="group" aria-label="การควบคุม">
+        <label class="toggle-row">
+          <span class="toggle-copy">
+            <span class="toggle-title">เปิดใช้งานบน YouTube</span>
+            <span class="toggle-desc">ซ้อนแถบซับแบบชี้แปลได้</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="optEnabled" />
+            <span class="track" aria-hidden="true"></span>
+          </span>
+        </label>
+
+        <label class="toggle-row">
+          <span class="toggle-copy">
+            <span class="toggle-title">หยุดวิดีโออัตโนมัติเมื่อชี้คำ</span>
+            <span class="toggle-desc">เล่นต่อทันทีเมื่อเลื่อนเมาส์ออก</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="optAutoPause" />
+            <span class="track" aria-hidden="true"></span>
+          </span>
+        </label>
+
+        <label class="toggle-row">
+          <span class="toggle-copy">
+            <span class="toggle-title">แนบภาพฉากลงการ์ด Anki</span>
+            <span class="toggle-desc">แคปเฟรมวิดีโอตอนกดบันทึก</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="optScreenshot" />
+            <span class="track" aria-hidden="true"></span>
+          </span>
+        </label>
+      </section>
+
+      <section class="group" aria-label="ตั้งค่า AnkiConnect">
+        <div class="group-head">
+          <h2>AnkiConnect</h2>
+          <button type="button" id="btnCheckAnki" class="btn-ghost">เช็กการเชื่อมต่อ</button>
+        </div>
+
+        <label class="field">
+          <span>URL</span>
+          <input type="text" id="inputAnkiUrl" placeholder="http://127.0.0.1:8766" spellcheck="false" />
+        </label>
+
+        <div class="field-grid">
+          <label class="field">
+            <span>Deck</span>
+            <select id="selectDeck">
+              <option value="Default">Default</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Note Type</span>
+            <select id="selectModel">
+              <option value="Basic">Basic</option>
+            </select>
+          </label>
+        </div>
+
+        <button type="button" id="btnTestCard" class="btn-primary">
+          ทดสอบส่งการ์ดตัวอย่าง
+        </button>
+
+        <p id="statusText" class="status" role="status" aria-live="polite"></p>
+      </section>
+
+      <footer class="footer">
+        <span>ชี้คำ = หยุด &amp; แปล</span>
+        <span class="sep" aria-hidden="true">·</span>
+        <span>Double-click คำ = ส่งเข้า Anki</span>
+      </footer>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
