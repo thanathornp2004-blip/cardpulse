@@ -58,7 +58,7 @@
       return true;
     }
     // Never clash with LingoSub's video subtitle overlay
-    if (el.closest('#lingosub-root, [data-lingosub-overlay]')) {
+    if (el.closest('#submine-overlay-host, #lingosub-root, [data-lingosub-overlay]')) {
       return true;
     }
     return false;

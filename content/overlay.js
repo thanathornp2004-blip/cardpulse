@@ -666,6 +666,11 @@
       }
 
       const onMove = (ev) => {
+        // Safety release: if mouse button is no longer held, stop dragging immediately
+        if (typeof ev.buttons === 'number' && ev.buttons === 0) {
+          onUp();
+          return;
+        }
         if (!started) {
           if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < thresholdPx) return;
           startDrag();
@@ -680,8 +685,11 @@
       };
 
       const onUp = () => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointermove', onMove, true);
+        window.removeEventListener('pointerup', onUp, true);
+        window.removeEventListener('pointercancel', onUp, true);
+        window.removeEventListener('mouseup', onUp, true);
+        window.removeEventListener('blur', onUp);
         if (started) {
           isDragging = false;
           subWrapEl.classList.remove('is-dragging');
@@ -689,8 +697,11 @@
         }
       };
 
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointermove', onMove, true);
+      window.addEventListener('pointerup', onUp, true);
+      window.addEventListener('pointercancel', onUp, true);
+      window.addEventListener('mouseup', onUp, true);
+      window.addEventListener('blur', onUp);
     });
   }
 
