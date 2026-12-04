@@ -1035,16 +1035,6 @@ async function lookupReadingSelection({ text, targetLang = 'th' }) {
   return result;
 }
 
-function arrayBufferToBase64(buffer) {
-  const bytes = new Uint8Array(buffer);
-  const chunkSize = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
-
 async function synthesizeLocalNeuralTts(text) {
   const clean = String(text || '').trim();
   if (!clean) throw new Error('Empty text');
