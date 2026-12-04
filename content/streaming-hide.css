@@ -1,0 +1,30 @@
+/* Hide native subtitles visually on supported streaming sites while keeping them in the DOM for MutationObserver */
+body.submine-active .lp-subtitle,
+body.submine-active media-captions,
+body.submine-active .vds-captions,
+body.submine-active [data-media-captions],
+body.submine-active .art-subtitle,
+body.submine-active .plyr__captions,
+body.submine-active .vjs-text-track-display,
+body.submine-active .jw-captions,
+body.submine-active .dplayer-subtitle,
+body.submine-active .shaka-text-container,
+body.submine-active [data-submine-native-sub="1"] {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Hide browser-rendered WebVTT ::cue captions while keeping track.mode === 'showing' so cuechange fires */
+body.submine-active video::-webkit-media-text-track-container,
+body.submine-active video::-webkit-media-text-track-display {
+  display: none !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+body.submine-active video::cue {
+  color: transparent !important;
+  background: transparent !important;
+  text-shadow: none !important;
+  opacity: 0 !important;
+}

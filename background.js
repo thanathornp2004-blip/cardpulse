@@ -3,18 +3,25 @@
 
 const DEFAULT_SETTINGS = {
   enabled: true,
+  readingEnabled: true,
   autoPause: true,
+  imageMode: 'word', // 'word' | 'screenshot' | 'none'
   includeScreenshot: true,
-  ankiUrl: 'http://127.0.0.1:8765',
+  ankiUrl: 'http://127.0.0.1:8766',
   deckName: 'Default',
   modelName: 'Basic',
   tags: ['lingosub', 'youtube'],
   targetLang: 'th',
+  disabledSites: [],
   subFontSize: null,
   subPosX: null,
   subPosY: null,
   subMaxWidth: 760
 };
+
+const ANKI_QUEUE_KEY = 'lingosub_anki_queue';
+const ANKI_SYNC_ALARM = 'lingosub-sync-queue';
+let isSyncingQueue = false;
 
 async function getSettings() {
   const stored = await chrome.storage.local.get(DEFAULT_SETTINGS);
@@ -24,6 +31,38 @@ async function getSettings() {
 async function saveSettings(partial) {
   await chrome.storage.local.set(partial);
   return getSettings();
+}
+
+async function getAnkiQueue() {
+  const stored = await chrome.storage.local.get({ [ANKI_QUEUE_KEY]: [] });
+  return Array.isArray(stored[ANKI_QUEUE_KEY]) ? stored[ANKI_QUEUE_KEY] : [];
+}
+
+async function saveAnkiQueue(queue) {
+  await chrome.storage.local.set({ [ANKI_QUEUE_KEY]: queue });
+  await updateQueueBadge(queue.length);
+  return queue;
+}
+
+async function updateQueueBadge(count) {
+  try {
+    await chrome.action.setBadgeText({ text: count > 0 ? String(count) : '' });
+    if (count > 0) {
+      await chrome.action.setBadgeBackgroundColor({ color: '#f59e0b' });
+    }
+  } catch {
+    // Ignore badge errors in contexts where action API is unavailable
+  }
+}
+
+function isAnkiConnectionError(err) {
+  const msg = String(err?.message || err || '');
+  return (
+    msg.includes('เชื่อมต่อ AnkiConnect ไม่ได้') ||
+    msg.includes('Failed to fetch') ||
+    msg.includes('NetworkError') ||
+    msg.includes('ECONNREFUSED')
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -63,7 +102,15 @@ async function checkAnkiConnection(customUrl = null) {
     ankiInvoke('deckNames', {}, customUrl),
     ankiInvoke('modelNames', {}, customUrl)
   ]);
-  return { connected: true, version, decks, models };
+  const syncResult = await syncAnkiQueue();
+  return {
+    connected: true,
+    version,
+    decks,
+    models,
+    syncedFromQueue: syncResult.synced,
+    queueRemaining: syncResult.remaining
+  };
 }
 
 function escapeHtml(str) {
@@ -264,37 +311,11 @@ function buildSubjectVerbAgreementHtml(word, posList) {
   `.trim();
 }
 
-async function createAnkiCard(payload) {
-  const settings = await getSettings();
-  const deckName = payload.deckName || settings.deckName || 'Default';
-  const modelName = payload.modelName || settings.modelName || 'Basic';
-
-  // Ensure the deck exists (creates it if user typed a new deck name)
-  await ankiInvoke('createDeck', { deck: deckName });
-
-  // Discover the model's field names so we work with Basic or any custom Note Type
-  const fieldNames = await ankiInvoke('modelFieldNames', { modelName });
-  if (!Array.isArray(fieldNames) || fieldNames.length < 2) {
-    throw new Error(`Note Type "${modelName}" ต้องมีอย่างน้อย 2 fields (เช่น Front, Back)`);
-  }
-
-  const frontField = fieldNames.includes('Front') ? 'Front' : fieldNames[0];
-  const backField = fieldNames.includes('Back') ? 'Back' : fieldNames[1];
-
-  // Store screenshot in Anki media folder if provided
-  let imageHtml = '';
-  if (payload.screenshotBase64 && settings.includeScreenshot) {
-    const cleanBase64 = payload.screenshotBase64.replace(/^data:image\/\w+;base64,/, '');
-    const filename = `lingosub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`;
-    await ankiInvoke('storeMediaFile', {
-      filename,
-      data: cleanBase64
-    });
-    imageHtml = `<div style="margin-top:12px;"><img src="${filename}" style="max-width:100%;border-radius:8px;"></div>`;
-  }
-
+function buildCardFieldsAndTags(payload, settings, imageHtml = '') {
   const word = payload.word || '';
-  const phonetic = payload.phonetic ? ` <span style="color:#888;font-size:0.85em;">${escapeHtml(payload.phonetic)}</span>` : '';
+  const phonetic = payload.phonetic
+    ? ` <span style="color:#888;font-size:0.85em;">${escapeHtml(payload.phonetic)}</span>`
+    : '';
   const posList = normalizePosList(payload.partOfSpeech, payload.allPartsOfSpeech, word);
   const posBadgesHtml = renderPosBadgesHtml(posList);
   const svaHtml = buildSubjectVerbAgreementHtml(word, posList);
@@ -324,37 +345,212 @@ async function createAnkiCard(payload) {
     : '';
 
   const sourceHtml = payload.videoUrl
-    ? `<div style="margin-top:12px;font-size:0.8em;color:#64748b;"><a href="${escapeHtml(payload.videoUrl)}">${escapeHtml(payload.videoTitle || 'YouTube Source')}</a></div>`
+    ? `<div style="margin-top:12px;font-size:0.8em;color:#64748b;"><a href="${escapeHtml(payload.videoUrl)}">${escapeHtml(payload.videoTitle || 'Video Source')}</a></div>`
     : '';
 
   const backHtml = [thaiHtml, posBadgesHtml, sentenceThaiHtml, engDefHtml, svaHtml, sourceHtml]
     .filter(Boolean)
     .join('');
 
-  const fields = {
-    [frontField]: frontHtml,
-    [backField]: backHtml
-  };
-
-  const baseTags = Array.isArray(payload.tags) ? [...payload.tags] : [...settings.tags];
+  const sourceTag = payload.sourceTag ? String(payload.sourceTag).toLowerCase().trim() : '';
+  const baseTags = Array.isArray(payload.tags)
+    ? [...payload.tags]
+    : sourceTag && sourceTag !== 'youtube'
+      ? ['lingosub', sourceTag]
+      : [...settings.tags];
   if (posList.length && !baseTags.includes(`pos:${posList[0]}`)) {
     baseTags.push(`pos:${posList[0]}`);
   }
+
+  return { frontHtml, backHtml, tags: baseTags };
+}
+
+async function sendCardToAnkiOnline(payload) {
+  const settings = await getSettings();
+  const deckName = payload.deckName || settings.deckName || 'Default';
+  const modelName = payload.modelName || settings.modelName || 'Basic';
+
+  // Ensure the deck exists (creates it if user typed a new deck name)
+  await ankiInvoke('createDeck', { deck: deckName });
+
+  // Discover the model's field names so we work with Basic or any custom Note Type
+  const fieldNames = await ankiInvoke('modelFieldNames', { modelName });
+  if (!Array.isArray(fieldNames) || fieldNames.length < 2) {
+    throw new Error(`Note Type "${modelName}" ต้องมีอย่างน้อย 2 fields (เช่น Front, Back)`);
+  }
+
+  const frontField = fieldNames.includes('Front') ? 'Front' : fieldNames[0];
+  const backField = fieldNames.includes('Back') ? 'Back' : fieldNames[1];
+
+  // Store image in Anki media folder based on imageMode ('word' | 'screenshot' | 'none')
+  let imageHtml = '';
+  const imageMode =
+    payload.imageMode || settings.imageMode || (settings.includeScreenshot ? 'screenshot' : 'none');
+
+  if (imageMode === 'word' && payload.word) {
+    let targetUrl = payload.wordImageUrl || '';
+    if (!targetUrl) {
+      const found = await searchWordImages(payload.word);
+      targetUrl = found[0] || '';
+    }
+    if (targetUrl) {
+      const imgData = await fetchImageAsBase64(targetUrl);
+      if (imgData && imgData.base64) {
+        const filename = `lingosub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${imgData.ext}`;
+        await ankiInvoke('storeMediaFile', {
+          filename,
+          data: imgData.base64
+        });
+        imageHtml = `<div style="margin-top:12px;"><img src="${filename}" style="max-width:100%;max-height:220px;object-fit:contain;border-radius:8px;"></div>`;
+      }
+    }
+  } else if (imageMode === 'screenshot' && payload.screenshotBase64) {
+    const cleanBase64 = payload.screenshotBase64.replace(/^data:image\/\w+;base64,/, '');
+    const filename = `lingosub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.jpg`;
+    await ankiInvoke('storeMediaFile', {
+      filename,
+      data: cleanBase64
+    });
+    imageHtml = `<div style="margin-top:12px;"><img src="${filename}" style="max-width:100%;border-radius:8px;"></div>`;
+  }
+
+  const { frontHtml, backHtml, tags } = buildCardFieldsAndTags(payload, settings, imageHtml);
 
   const noteId = await ankiInvoke('addNote', {
     note: {
       deckName,
       modelName,
-      fields,
+      fields: {
+        [frontField]: frontHtml,
+        [backField]: backHtml
+      },
       options: {
         allowDuplicate: true,
         duplicateScope: 'deck'
       },
-      tags: baseTags
+      tags
     }
   });
 
-  return { noteId, deckName, modelName };
+  return { noteId, deckName, modelName, queued: false };
+}
+
+async function enqueueAnkiCard(payload) {
+  const settings = await getSettings();
+  const deckName = payload.deckName || settings.deckName || 'Default';
+  const modelName = payload.modelName || settings.modelName || 'Basic';
+  const imageMode =
+    payload.imageMode || settings.imageMode || (settings.includeScreenshot ? 'screenshot' : 'none');
+
+  const queue = await getAnkiQueue();
+  queue.push({
+    id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    createdAt: Date.now(),
+    payload: { ...payload, deckName, modelName, imageMode }
+  });
+  await saveAnkiQueue(queue);
+
+  return {
+    queued: true,
+    queueLength: queue.length,
+    deckName,
+    modelName
+  };
+}
+
+async function createAnkiCard(payload) {
+  try {
+    return await sendCardToAnkiOnline(payload);
+  } catch (err) {
+    if (isAnkiConnectionError(err)) {
+      return enqueueAnkiCard(payload);
+    }
+    throw err;
+  }
+}
+
+async function syncAnkiQueue() {
+  if (isSyncingQueue) {
+    const q = await getAnkiQueue();
+    return { synced: 0, remaining: q.length, busy: true };
+  }
+
+  isSyncingQueue = true;
+  try {
+    const queue = await getAnkiQueue();
+    if (!queue.length) {
+      await updateQueueBadge(0);
+      return { synced: 0, remaining: 0 };
+    }
+
+    try {
+      await ankiInvoke('version', {});
+    } catch {
+      await updateQueueBadge(queue.length);
+      return { synced: 0, remaining: queue.length, offline: true };
+    }
+
+    const remaining = [];
+    let synced = 0;
+    let abortedOffline = false;
+
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      if (abortedOffline) {
+        remaining.push(item);
+        continue;
+      }
+      try {
+        await sendCardToAnkiOnline(item.payload);
+        synced += 1;
+      } catch (err) {
+        if (isAnkiConnectionError(err)) {
+          abortedOffline = true;
+        } else {
+          item.lastError = err?.message || String(err);
+        }
+        remaining.push(item);
+      }
+    }
+
+    await saveAnkiQueue(remaining);
+    return { synced, remaining: remaining.length, offline: abortedOffline };
+  } finally {
+    isSyncingQueue = false;
+  }
+}
+
+async function exportAnkiQueueTsv() {
+  const settings = await getSettings();
+  const queue = await getAnkiQueue();
+  const sanitizeField = (html) => String(html || '').replace(/\t/g, ' ').replace(/\r?\n/g, '<br>');
+
+  const lines = [
+    '#separator:tab',
+    '#html:true',
+    '#deck column:1',
+    '#tags column:4'
+  ];
+
+  for (const item of queue) {
+    const p = item.payload || {};
+    const deckName = p.deckName || settings.deckName || 'Default';
+    const imgHtml =
+      p.imageMode === 'word' && p.wordImageUrl
+        ? `<div style="margin-top:12px;"><img src="${escapeHtml(p.wordImageUrl)}" style="max-width:100%;max-height:220px;object-fit:contain;border-radius:8px;"></div>`
+        : '';
+    const { frontHtml, backHtml, tags } = buildCardFieldsAndTags(p, settings, imgHtml);
+    lines.push(
+      [
+        sanitizeField(deckName),
+        sanitizeField(frontHtml),
+        sanitizeField(backHtml),
+        sanitizeField(tags.join(' '))
+      ].join('\t')
+    );
+  }
+
+  return { tsv: lines.join('\n'), count: queue.length };
 }
 
 // ---------------------------------------------------------------------------
@@ -473,6 +669,111 @@ async function lookupWord(word) {
   };
 }
 
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+// ---------------------------------------------------------------------------
+// Word Image Search Helpers (Openverse + Wikipedia + Wikimedia Commons)
+// ---------------------------------------------------------------------------
+async function searchOpenverseImages(word) {
+  const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(word)}&page_size=6&mature=false`;
+  const res = await fetch(url);
+  if (!res.ok) return [];
+  const data = await res.json();
+  const results = Array.isArray(data?.results) ? data.results : [];
+  return results
+    .map((item) => item.thumbnail || item.url || '')
+    .filter((u) => u && !/\.svg(\?|$)/i.test(u));
+}
+
+async function searchWikipediaSummaryImage(word) {
+  const url = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(word)}`;
+  const res = await fetch(url);
+  if (!res.ok) return [];
+  const data = await res.json();
+  if (data?.type === 'disambiguation') return [];
+  const src = data?.thumbnail?.source || '';
+  if (!src || /\.svg(\?|$)/i.test(src)) return [];
+  return [src];
+}
+
+async function searchWikimediaCommonsImages(word) {
+  const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(
+    word
+  )}&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=640&format=json&origin=*`;
+  const res = await fetch(url);
+  if (!res.ok) return [];
+  const data = await res.json();
+  const pages = Object.values(data?.query?.pages || {});
+  return pages
+    .map((p) => p.imageinfo?.[0])
+    .filter((info) => info && /^image\/(jpeg|png|webp)$/i.test(info.mime || ''))
+    .map((info) => info.thumburl || info.url || '')
+    .filter(Boolean);
+}
+
+async function searchWordImages(word) {
+  const clean = String(word || '').trim().toLowerCase();
+  if (!clean) return [];
+
+  const [wikiRes, openverseRes] = await Promise.allSettled([
+    searchWikipediaSummaryImage(clean),
+    searchOpenverseImages(clean)
+  ]);
+
+  const seen = new Set();
+  const urls = [];
+  const addUrls = (list) => {
+    for (const u of list) {
+      if (u && !seen.has(u) && urls.length < 6) {
+        seen.add(u);
+        urls.push(u);
+      }
+    }
+  };
+
+  if (wikiRes.status === 'fulfilled') addUrls(wikiRes.value);
+  if (openverseRes.status === 'fulfilled') addUrls(openverseRes.value);
+
+  if (urls.length === 0) {
+    try {
+      const commons = await searchWikimediaCommonsImages(clean);
+      addUrls(commons);
+    } catch (_err) {
+      // Ignore fallback failure
+    }
+  }
+
+  return urls;
+}
+
+async function fetchImageAsBase64(imageUrl) {
+  if (!imageUrl) return null;
+  try {
+    const res = await fetch(imageUrl);
+    if (!res.ok) return null;
+    const contentType = (res.headers.get('content-type') || 'image/jpeg').split(';')[0].toLowerCase();
+    if (!contentType.startsWith('image/')) return null;
+    const buffer = await res.arrayBuffer();
+    if (!buffer.byteLength || buffer.byteLength > 4 * 1024 * 1024) return null;
+    const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
+    return {
+      base64: arrayBufferToBase64(buffer),
+      ext,
+      dataUrl: `data:${contentType};base64,${arrayBufferToBase64(buffer)}`
+    };
+  } catch (_err) {
+    return null;
+  }
+}
+
 async function fetchAudioDataUrl(word, audioUrl) {
   const candidates = [];
   if (audioUrl) {
@@ -490,13 +791,7 @@ async function fetchAudioDataUrl(word, audioUrl) {
       const contentType = response.headers.get('content-type') || 'audio/mpeg';
       const buffer = await response.arrayBuffer();
       if (!buffer.byteLength) continue;
-      const bytes = new Uint8Array(buffer);
-      let binary = '';
-      const chunk = 0x8000;
-      for (let i = 0; i < bytes.length; i += chunk) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-      }
-      return `data:${contentType.split(';')[0]};base64,${btoa(binary)}`;
+      return `data:${contentType.split(';')[0]};base64,${arrayBufferToBase64(buffer)}`;
     } catch (_err) {
       // Try next candidate
     }
@@ -537,6 +832,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           sendResponse({ ok: true, data: { dataUrl } });
           break;
         }
+        case 'SEARCH_WORD_IMAGES': {
+          const urls = await searchWordImages(message.word || '');
+          sendResponse({ ok: true, data: { urls } });
+          break;
+        }
         case 'ANKI_CHECK': {
           const data = await checkAnkiConnection(message.ankiUrl);
           sendResponse({ ok: true, data });
@@ -544,6 +844,66 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         case 'ANKI_ADD_CARD': {
           const data = await createAnkiCard(message.payload || {});
+          sendResponse({ ok: true, data });
+          break;
+        }
+        case 'ANKI_QUEUE_STATUS': {
+          const queue = await getAnkiQueue();
+          await updateQueueBadge(queue.length);
+          sendResponse({
+            ok: true,
+            data: {
+              count: queue.length,
+              items: queue.map((item) => ({
+                id: item.id,
+                word: item.payload?.word || '',
+                deckName: item.payload?.deckName || 'Default',
+                createdAt: item.createdAt,
+                lastError: item.lastError || ''
+              }))
+            }
+          });
+          break;
+        }
+        case 'ANKI_SYNC_QUEUE': {
+          const data = await syncAnkiQueue();
+          sendResponse({ ok: true, data });
+          break;
+        }
+        case 'ANKI_EXPORT_QUEUE': {
+          const data = await exportAnkiQueueTsv();
+          sendResponse({ ok: true, data });
+          break;
+        }
+        case 'ANKI_CLEAR_QUEUE': {
+          await saveAnkiQueue([]);
+          sendResponse({ ok: true, data: { count: 0 } });
+          break;
+        }
+        case 'LOOKUP_READING': {
+          const data = await lookupReadingSelection(message.payload || {});
+          sendResponse({ ok: true, data });
+          break;
+        }
+        case 'SYNTHESIZE_TTS': {
+          const data = await synthesizeLocalNeuralTts(message.payload?.text || '');
+          sendResponse({ ok: true, data });
+          break;
+        }
+        case 'SAVE_READING_WORD': {
+          const p = message.payload || {};
+          const data = await createAnkiCard({
+            word: p.text || '',
+            thaiTranslation: p.translation || '',
+            phonetic: p.phonetic || '',
+            partOfSpeech: p.partOfSpeech || '',
+            englishDefinition: p.definition || '',
+            sentence: p.sentence || '',
+            audioUrl: p.audioUrl || '',
+            videoTitle: p.pageTitle || '',
+            videoUrl: p.pageUrl || '',
+            tags: ['lingosub', 'reading']
+          });
           sendResponse({ ok: true, data });
           break;
         }
@@ -557,3 +917,180 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 
   return true; // Keep message channel open for async response
 });
+
+// ---------------------------------------------------------------------------
+// Reading Mode: Zero-Lag LRU Cache + Lookup + Local Neural AI TTS
+// ---------------------------------------------------------------------------
+const READING_CACHE = new Map();
+const TTS_CACHE = new Map();
+const MAX_LRU_SIZE = 200;
+const LOCAL_TTS_URL = 'http://127.0.0.1:8767/tts';
+
+const POS_SHORT_MAP = {
+  noun: 'N',
+  verb: 'V',
+  adjective: 'Adj',
+  adverb: 'Adv',
+  pronoun: 'Pron',
+  preposition: 'Prep',
+  conjunction: 'Conj',
+  interjection: 'Interj',
+  determiner: 'Det',
+  article: 'Art',
+  exclamation: 'Excl'
+};
+
+function lruSet(map, key, value) {
+  if (map.size >= MAX_LRU_SIZE) {
+    map.delete(map.keys().next().value);
+  }
+  map.set(key, value);
+}
+
+function formatPosShort(pos) {
+  if (!pos) return '';
+  const k = String(pos).trim().toLowerCase();
+  return POS_SHORT_MAP[k] || k.slice(0, 4).replace(/^./, (c) => c.toUpperCase());
+}
+
+async function lookupReadingSelection({ text, targetLang = 'th' }) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed) throw new Error('Empty selection');
+
+  const cacheKey = `${targetLang}::${trimmed.toLowerCase()}`;
+  if (READING_CACHE.has(cacheKey)) {
+    return READING_CACHE.get(cacheKey);
+  }
+
+  const isSingleWord = !/\s/.test(trimmed) && /^[a-zA-Z'-]+$/.test(trimmed);
+
+  const trPromise = (async () => {
+    try {
+      const url =
+        'https://translate.googleapis.com/translate_a/single?client=gtx' +
+        `&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&dt=bd&q=${encodeURIComponent(trimmed)}`;
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        const translated = Array.isArray(data?.[0])
+          ? data[0].map((p) => p?.[0] || '').join('').trim()
+          : '';
+        const googlePos = Array.isArray(data?.[1]) && data[1][0]?.[0] ? String(data[1][0][0]) : '';
+        if (translated) return { translated, googlePos };
+      }
+    } catch {
+      // Fallback to MyMemory
+    }
+    const pair = targetLang === 'en' ? 'th|en' : 'en|th';
+    const res = await fetch(
+      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(trimmed)}&langpair=${encodeURIComponent(pair)}`
+    );
+    const data = res.ok ? await res.json() : null;
+    return { translated: data?.responseData?.translatedText || '', googlePos: '' };
+  })();
+
+  const dictPromise = isSingleWord
+    ? (async () => {
+        try {
+          const clean = trimmed.toLowerCase().replace(/^[^a-z'-]+|[^a-z'-]+$/gi, '');
+          const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`);
+          if (!res.ok) return null;
+          const entries = await res.json();
+          const entry = Array.isArray(entries) ? entries[0] : null;
+          if (!entry) return null;
+          let phonetic = entry.phonetic || '';
+          let audioUrl = '';
+          for (const p of entry.phonetics || []) {
+            if (!phonetic && p?.text) phonetic = p.text;
+            if (!audioUrl && p?.audio) audioUrl = p.audio.startsWith('//') ? `https:${p.audio}` : p.audio;
+          }
+          const m = entry.meanings?.[0];
+          return {
+            phonetic,
+            audioUrl,
+            partOfSpeech: m?.partOfSpeech || '',
+            definition: m?.definitions?.[0]?.definition || ''
+          };
+        } catch {
+          return null;
+        }
+      })()
+    : Promise.resolve(null);
+
+  const [tr, dict] = await Promise.all([trPromise, dictPromise]);
+  const rawPos = dict?.partOfSpeech || tr.googlePos || '';
+  const result = {
+    text: trimmed,
+    targetLang,
+    translation: tr.translated || '',
+    partOfSpeech: rawPos,
+    posShort: formatPosShort(rawPos),
+    phonetic: dict?.phonetic || '',
+    audioUrl: dict?.audioUrl || '',
+    definition: dict?.definition || '',
+    isSingleWord
+  };
+
+  lruSet(READING_CACHE, cacheKey, result);
+  return result;
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function synthesizeLocalNeuralTts(text) {
+  const clean = String(text || '').trim();
+  if (!clean) throw new Error('Empty text');
+
+  const key = clean.toLowerCase();
+  if (TTS_CACHE.has(key)) {
+    return { audioUrl: TTS_CACHE.get(key) };
+  }
+
+  const res = await fetch(LOCAL_TTS_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: clean })
+  });
+  if (!res.ok) throw new Error(`Local TTS HTTP ${res.status}`);
+  const buf = await res.arrayBuffer();
+  const dataUrl = `data:audio/mpeg;base64,${arrayBufferToBase64(buf)}`;
+  lruSet(TTS_CACHE, key, dataUrl);
+  return { audioUrl: dataUrl };
+}
+
+// Auto-sync offline queue periodically and on browser startup
+function ensureSyncAlarm() {
+  if (chrome.alarms) {
+    chrome.alarms.create(ANKI_SYNC_ALARM, { periodInMinutes: 1 });
+  }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.local.set({ autoPause: true });
+  ensureSyncAlarm();
+  getAnkiQueue().then((q) => updateQueueBadge(q.length));
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  chrome.storage.local.set({ autoPause: true });
+  ensureSyncAlarm();
+  syncAnkiQueue();
+});
+
+if (chrome.alarms) {
+  chrome.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === ANKI_SYNC_ALARM) {
+      syncAnkiQueue();
+    }
+  });
+}
+
+ensureSyncAlarm();

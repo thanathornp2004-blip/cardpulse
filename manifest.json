@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "LingoSub — YouTube Subtitle Translator & Anki",
-  "version": "0.1.0",
-  "description": "Hover English subtitles on YouTube to see instant Thai & English definitions and double-click words to create Anki flashcards.",
+  "name": "LingoSub — Subtitles & Reading Translator → Anki",
+  "version": "0.4.0",
+  "description": "Hover video subtitles or highlight text on any webpage to translate instantly with Part of Speech, Neural AI voice, and double-click to Anki.",
   "permissions": [
-    "storage"
+    "storage",
+    "alarms"
   ],
   "host_permissions": [
     "http://127.0.0.1/*",
@@ -12,7 +13,12 @@
     "https://translate.googleapis.com/*",
     "https://translate.google.com/*",
     "https://api.mymemory.translated.net/*",
-    "https://api.dictionaryapi.dev/*"
+    "https://api.dictionaryapi.dev/*",
+    "https://api.openverse.org/*",
+    "https://en.wikipedia.org/*",
+    "https://commons.wikimedia.org/*",
+    "https://upload.wikimedia.org/*",
+    "https://thumb.wikimedia.org/*"
   ],
   "icons": {
     "16": "icons/icon-16.png",
@@ -44,6 +50,35 @@
       ],
       "css": [
         "content/youtube-hide.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.miruro.to/*",
+        "https://miruro.to/*",
+        "https://cinejoy.pk/*",
+        "https://www.cinejoy.pk/*",
+        "https://watched.cx/*",
+        "https://www.watched.cx/*"
+      ],
+      "js": [
+        "content/adapters/streaming.js",
+        "content/overlay.js"
+      ],
+      "css": [
+        "content/streaming-hide.css"
+      ],
+      "all_frames": true,
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content/reading.js"
       ],
       "run_at": "document_idle"
     }

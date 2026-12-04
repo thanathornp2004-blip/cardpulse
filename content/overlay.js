@@ -13,11 +13,13 @@
   const lookupCache = new Map();
   const sentenceCache = new Map();
   const audioCache = new Map();
+  const imageCache = new Map();
   const savedWordsInSession = new Set();
 
   let settings = {
     enabled: true,
     autoPause: true,
+    imageMode: 'word',
     includeScreenshot: true,
     deckName: 'Default',
     modelName: 'Basic',
@@ -47,6 +49,17 @@
   let isDragging = false;
   let pointerInSub = false;
   let pointerInCard = false;
+  let lastPointerX = null;
+  let lastPointerY = null;
+  let lastRealPointerMoveAt = 0;
+  let lastSubtitleRenderAt = 0;
+
+  function isSyntheticHoverAfterRender() {
+    if (pointerInSub || pointerInCard || lastRealPointerMoveAt === 0) return false;
+    const now = performance.now();
+    // Ignore only browser-synthesized pointerenter right when a new subtitle spawns under a long-stationary cursor
+    return now - lastSubtitleRenderAt < 100 && now - lastRealPointerMoveAt > 900;
+  }
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -229,6 +242,13 @@
         border-radius: 3px;
         box-decoration-break: clone;
         -webkit-box-decoration-break: clone;
+        cursor: grab;
+      }
+
+      .sm-sub-wrap.is-dragging,
+      .sm-sub-wrap.is-dragging .sm-line,
+      .sm-sub-wrap.is-dragging .sm-word {
+        cursor: grabbing;
       }
 
       .sm-word {
@@ -526,6 +546,49 @@
         color: #a1a1aa;
         padding: 8px 0 2px;
       }
+
+      .sm-img-box {
+        position: relative;
+        margin: 8px 0 10px;
+        border-radius: 9px;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 255, 255, 0.09);
+        display: none;
+      }
+
+      .sm-img-box.is-visible {
+        display: block;
+      }
+
+      .sm-img-preview {
+        display: block;
+        width: 100%;
+        height: 112px;
+        object-fit: cover;
+        background: rgba(0, 0, 0, 0.25);
+      }
+
+      .sm-img-cycle {
+        position: absolute;
+        right: 6px;
+        bottom: 6px;
+        appearance: none;
+        background: rgba(12, 12, 15, 0.78);
+        color: #f4f4f5;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        border-radius: 6px;
+        padding: 2px 7px;
+        font-size: 10.5px;
+        font-weight: 500;
+        cursor: pointer;
+        backdrop-filter: blur(6px);
+      }
+
+      .sm-img-cycle:hover {
+        background: rgba(24, 24, 30, 0.94);
+        color: #6ee7b7;
+      }
     `;
   }
 
@@ -573,23 +636,40 @@
     });
   }
 
-  function setupDrag(handleEl) {
+  function setupDrag(handleEl, thresholdPx = 0) {
     handleEl.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('.sm-mini-btn')) return;
       e.preventDefault();
       e.stopPropagation();
       const player = adapter.getPlayerContainer();
       if (!player || !stageEl) return;
 
-      isDragging = true;
-      subWrapEl.classList.add('is-dragging');
-      closeCardImmediate();
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let started = thresholdPx <= 0;
 
       const playerRect = player.getBoundingClientRect();
       const stageRect = stageEl.getBoundingClientRect();
       const offsetX = e.clientX - (stageRect.left + stageRect.width / 2);
       const offsetY = e.clientY - stageRect.bottom;
 
+      const startDrag = () => {
+        started = true;
+        isDragging = true;
+        subWrapEl.classList.add('is-dragging');
+        closeCardImmediate();
+      };
+
+      if (started) {
+        startDrag();
+      }
+
       const onMove = (ev) => {
+        if (!started) {
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < thresholdPx) return;
+          startDrag();
+        }
         const centerX = ev.clientX - offsetX - playerRect.left;
         const bottomY = ev.clientY - offsetY - playerRect.top;
         const pctX = Math.max(10, Math.min(90, (centerX / playerRect.width) * 100));
@@ -600,11 +680,13 @@
       };
 
       const onUp = () => {
-        isDragging = false;
-        subWrapEl.classList.remove('is-dragging');
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
-        persistLayout({ subPosX: settings.subPosX, subPosY: settings.subPosY });
+        if (started) {
+          isDragging = false;
+          subWrapEl.classList.remove('is-dragging');
+          persistLayout({ subPosX: settings.subPosX, subPosY: settings.subPosY });
+        }
       };
 
       window.addEventListener('pointermove', onMove);
@@ -628,23 +710,30 @@
 
     hostEl = document.createElement('div');
     hostEl.id = 'submine-overlay-host';
+    hostEl.className = 'notranslate';
+    hostEl.setAttribute('translate', 'no');
     shadow = hostEl.attachShadow({ mode: 'open' });
 
     const styleEl = document.createElement('style');
     styleEl.textContent = buildStyles();
 
     stageEl = document.createElement('div');
-    stageEl.className = 'sm-stage';
+    stageEl.className = 'sm-stage notranslate';
+    stageEl.setAttribute('translate', 'no');
 
     cardEl = document.createElement('div');
-    cardEl.className = 'sm-card';
+    cardEl.className = 'sm-card notranslate';
+    cardEl.setAttribute('translate', 'no');
     cardEl.setAttribute('role', 'tooltip');
 
     subWrapEl = document.createElement('div');
-    subWrapEl.className = 'sm-sub-wrap is-empty';
+    subWrapEl.className = 'sm-sub-wrap is-empty notranslate';
+    subWrapEl.setAttribute('translate', 'no');
 
     subTextEl = document.createElement('div');
-    subTextEl.className = 'sm-sub-text';
+    subTextEl.className = 'sm-sub-text notranslate';
+    subTextEl.setAttribute('translate', 'no');
+    setupDrag(subTextEl, 4);
 
     // Floating mini toolbar below the subtitle (never adds width to left or right!)
     const toolbarEl = document.createElement('div');
@@ -683,7 +772,7 @@
     const btnReset = document.createElement('button');
     btnReset.type = 'button';
     btnReset.className = 'sm-mini-btn';
-    btnReset.title = 'รีเซ็ตกลับขนาด YouTube เดิม';
+    btnReset.title = 'รีเซ็ตตำแหน่งและขนาดเดิม';
     btnReset.appendChild(resetIcon());
     btnReset.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -698,9 +787,18 @@
     player.appendChild(hostEl);
 
     subWrapEl.addEventListener('pointerenter', () => {
+      if (isSyntheticHoverAfterRender()) return;
       pointerInSub = true;
       cancelClose();
-      if (settings.autoPause && !pausedByHover && !isDragging) {
+      if (settings.autoPause && !isDragging) {
+        if (adapter.pause()) pausedByHover = true;
+      }
+    });
+    subWrapEl.addEventListener('pointermove', () => {
+      lastRealPointerMoveAt = performance.now();
+      pointerInSub = true;
+      cancelClose();
+      if (settings.autoPause && !isDragging) {
         if (adapter.pause()) pausedByHover = true;
       }
     });
@@ -725,6 +823,8 @@
     };
 
     for (const el of [subWrapEl, cardEl]) {
+      el.addEventListener('pointerdown', blockYouTubePointer);
+      el.addEventListener('pointerup', blockYouTubePointer);
       el.addEventListener('mousedown', blockYouTubePointer);
       el.addEventListener('mouseup', blockYouTubePointer);
       el.addEventListener('click', blockYouTubePointer);
@@ -751,10 +851,12 @@
   }
 
   function renderSubtitle(text) {
+    lastSubtitleRenderAt = performance.now();
     currentSentence = text.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
     activeSentenceTranslation = '';
 
     if (!ensureMounted() || !subTextEl || !subWrapEl) return;
+    bindVideoPlayListener();
 
     // Keep font size synced with YouTube native caption size (normal vs theater vs fullscreen)
     if (settings.subFontSize === null) {
@@ -768,6 +870,7 @@
     subTextEl.textContent = '';
     if (!text) {
       subWrapEl.classList.add('is-empty');
+      pointerInSub = false;
       closeCardImmediate();
       return;
     }
@@ -796,13 +899,27 @@
           btn.textContent = token;
           btn.dataset.word = token;
 
-          btn.addEventListener('pointerenter', () => {
+          const activateWordHover = () => {
             pointerInSub = true;
             cancelClose();
-            if (settings.autoPause && !pausedByHover && !isDragging) {
+            if (settings.autoPause && !isDragging) {
               if (adapter.pause()) pausedByHover = true;
             }
             handleWordInterest(token, btn);
+          };
+
+          btn.addEventListener('pointerenter', () => {
+            if (isSyntheticHoverAfterRender()) return;
+            activateWordHover();
+          });
+
+          btn.addEventListener('pointermove', () => {
+            lastRealPointerMoveAt = performance.now();
+            if (settings.autoPause && !isDragging) {
+              if (adapter.pause()) pausedByHover = true;
+            }
+            if (activeWord === token && cardEl && cardEl.classList.contains('is-open')) return;
+            activateWordHover();
           });
 
           btn.addEventListener('dblclick', (e) => {
@@ -927,6 +1044,25 @@
     }
   }
 
+  function getEffectiveImageMode() {
+    if (settings.imageMode === 'word' || settings.imageMode === 'screenshot' || settings.imageMode === 'none') {
+      return settings.imageMode;
+    }
+    return settings.includeScreenshot === false ? 'none' : 'word';
+  }
+
+  async function fetchWordImages(word) {
+    const key = word.toLowerCase().trim();
+    if (imageCache.has(key)) {
+      return imageCache.get(key);
+    }
+    const res = await sendMessage({ type: 'SEARCH_WORD_IMAGES', word: key });
+    const urls = res.ok && Array.isArray(res.data?.urls) ? res.data.urls : [];
+    const entry = { urls, index: 0 };
+    imageCache.set(key, entry);
+    return entry;
+  }
+
   function renderCardData(data, statusOverride = null) {
     if (!cardEl) return;
     cardEl.textContent = '';
@@ -988,6 +1124,73 @@
       sentenceThEl.style.display = 'none';
     }
     cardEl.appendChild(sentenceThEl);
+
+    if (getEffectiveImageMode() === 'word') {
+      const imgBox = document.createElement('div');
+      imgBox.className = 'sm-img-box';
+
+      const imgEl = document.createElement('img');
+      imgEl.className = 'sm-img-preview';
+      imgEl.alt = data.word;
+      imgEl.referrerPolicy = 'no-referrer';
+
+      const cycleBtn = document.createElement('button');
+      cycleBtn.type = 'button';
+      cycleBtn.className = 'sm-img-cycle';
+
+      imgBox.append(imgEl, cycleBtn);
+      cardEl.appendChild(imgBox);
+
+      const wordKey = data.word.toLowerCase().trim();
+      const applyImageEntry = (entry) => {
+        if (!entry || !entry.urls.length) {
+          imgBox.classList.remove('is-visible');
+          return;
+        }
+        const safeIdx = entry.index % entry.urls.length;
+        entry.index = safeIdx;
+        imgEl.src = entry.urls[safeIdx];
+        imgBox.classList.add('is-visible');
+        if (entry.urls.length > 1) {
+          cycleBtn.style.display = 'inline-block';
+          cycleBtn.textContent = `เปลี่ยนรูป ${safeIdx + 1}/${entry.urls.length}`;
+        } else {
+          cycleBtn.style.display = 'none';
+        }
+      };
+
+      imgEl.addEventListener('error', () => {
+        const entry = imageCache.get(wordKey);
+        if (!entry || !entry.urls.length) return;
+        entry.urls.splice(entry.index, 1);
+        if (entry.urls.length > 0) {
+          entry.index = entry.index % entry.urls.length;
+          applyImageEntry(entry);
+        } else {
+          imgBox.classList.remove('is-visible');
+        }
+      });
+
+      cycleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const entry = imageCache.get(wordKey);
+        if (!entry || entry.urls.length < 2) return;
+        entry.index = (entry.index + 1) % entry.urls.length;
+        applyImageEntry(entry);
+      });
+
+      const cachedEntry = imageCache.get(wordKey);
+      if (cachedEntry) {
+        applyImageEntry(cachedEntry);
+      } else {
+        const renderToken = lookupToken;
+        (async () => {
+          const entry = await fetchWordImages(data.word);
+          if (renderToken !== lookupToken || !imgBox.isConnected) return;
+          applyImageEntry(entry);
+        })();
+      }
+    }
 
     const footer = document.createElement('div');
     footer.className = 'sm-footer';
@@ -1124,7 +1327,10 @@
       renderCardData(data, { state: 'saving', message: 'กำลังส่งเข้า Anki...' });
 
       const meta = adapter.getVideoMeta();
-      const screenshotBase64 = settings.includeScreenshot ? adapter.captureScreenshot() : null;
+      const imageMode = getEffectiveImageMode();
+      const screenshotBase64 = imageMode === 'screenshot' ? adapter.captureScreenshot() : null;
+      const imgEntry = imageMode === 'word' ? imageCache.get(normalized.toLowerCase()) : null;
+      const wordImageUrl = imgEntry && imgEntry.urls.length ? imgEntry.urls[imgEntry.index] || '' : '';
 
       const res = await sendMessage({
         type: 'ANKI_ADD_CARD',
@@ -1137,9 +1343,12 @@
           englishDefinition: data.englishDefinition,
           sentence: currentSentence,
           sentenceTranslation: activeSentenceTranslation,
+          imageMode,
+          wordImageUrl,
           screenshotBase64,
           videoTitle: meta.title,
-          videoUrl: meta.url
+          videoUrl: meta.url,
+          sourceTag: meta.sourceTag || 'youtube'
         }
       });
 
@@ -1147,7 +1356,15 @@
       if (res.ok) {
         savedWordsInSession.add(normalized.toLowerCase());
         if (btnEl) btnEl.classList.add('is-saved');
-        setFooterStatus(hintEl, 'ok', `บันทึกลง "${res.data.deckName}" แล้ว`);
+        if (res.data?.queued) {
+          setFooterStatus(
+            hintEl,
+            'ok',
+            `เก็บเข้าคิวรอซิงก์แล้ว (${res.data.queueLength} การ์ด) — เปิด Anki เมื่อไรส่งให้ทันที`
+          );
+        } else {
+          setFooterStatus(hintEl, 'ok', `บันทึกลง "${res.data.deckName}" แล้ว`);
+        }
       } else {
         setFooterStatus(hintEl, 'err', res.error || 'ส่งเข้า Anki ไม่สำเร็จ');
       }
@@ -1156,10 +1373,22 @@
     }
   }
 
-  // Global pointer safety net: guarantees hovercard closes & video resumes when mouse moves away
+  // Global pointer tracker & safety net:
+  // 1) Records genuine pointer motion so newly spawned subtitles under a stationary cursor don't auto-translate
+  // 2) Guarantees hovercard closes & video resumes when mouse moves away
   window.addEventListener(
     'pointermove',
     (e) => {
+      if (
+        lastPointerX === null ||
+        lastPointerY === null ||
+        Math.hypot(e.clientX - lastPointerX, e.clientY - lastPointerY) >= 2
+      ) {
+        lastPointerX = e.clientX;
+        lastPointerY = e.clientY;
+        lastRealPointerMoveAt = performance.now();
+      }
+
       if (isDragging) return;
       if (!cardEl || !cardEl.classList.contains('is-open')) return;
 

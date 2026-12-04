@@ -308,6 +308,38 @@ input[type="text"]:focus {
   color: #fca5a5;
 }
 
+.queue-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #18181b;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.queue-text {
+  font-size: 11.5px;
+  color: #a1a1aa;
+}
+
+.queue-text.has-items {
+  color: #fbbf24;
+  font-weight: 500;
+}
+
+.queue-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-ghost:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .footer {
   padding: 10px 16px;
   display: flex;
