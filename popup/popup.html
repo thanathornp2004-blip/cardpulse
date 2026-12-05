@@ -1,32 +1,35 @@
 <!doctype html>
-<html lang="th">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>LingoSub</title>
+    <title>CardPulse</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <main class="panel">
       <header class="header">
         <div class="brand">
-          <img src="../icons/icon-48.png" alt="LingoSub" class="logo" width="26" height="26" />
+          <img src="../icons/icon-48.png" alt="CardPulse" class="logo" width="26" height="26" />
           <div class="brand-text">
-            <h1>LingoSub</h1>
-            <p class="subtitle">Subtitles → Anki</p>
+            <h1>CardPulse</h1>
+            <p class="subtitle" data-i18n="subtitle">Video &amp; Reading → Anki</p>
           </div>
         </div>
-        <span id="ankiBadge" class="badge badge-idle">
-          <span class="dot" aria-hidden="true"></span>
-          <span class="badge-label">รอตรวจสอบ</span>
-        </span>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button type="button" id="btnUiLang" class="btn-ghost" style="padding:3px 7px;font-size:11px;font-weight:600;" title="Switch UI Language">EN</button>
+          <span id="ankiBadge" class="badge badge-idle">
+            <span class="dot" aria-hidden="true"></span>
+            <span class="badge-label" data-i18n="badgeIdle">Checking</span>
+          </span>
+        </div>
       </header>
 
-      <section class="group" aria-label="การควบคุม">
+      <section class="group" aria-label="Controls">
         <label class="toggle-row">
           <span class="toggle-copy">
-            <span class="toggle-title">เปิดใช้งาน LingoSub (ซับวิดีโอ)</span>
-            <span class="toggle-desc">ซ้อนแถบซับแบบชี้แปลได้</span>
+            <span class="toggle-title" data-i18n="videoTitle">Video Subtitles Mode</span>
+            <span class="toggle-desc" data-i18n="videoDesc">Hover subtitles to pause &amp; translate</span>
           </span>
           <span class="switch">
             <input type="checkbox" id="optEnabled" />
@@ -36,8 +39,8 @@
 
         <label class="toggle-row">
           <span class="toggle-copy">
-            <span class="toggle-title">โหมดอ่านเว็บ (ไฮไลต์แปลศัพท์)</span>
-            <span class="toggle-desc">ไฮไลต์ข้อความเพื่อแปล + ดับเบิลคลิกส่ง Anki</span>
+            <span class="toggle-title" data-i18n="readingTitle">Web Reading Mode</span>
+            <span class="toggle-desc" data-i18n="readingDesc">Highlight any text to translate &amp; save</span>
           </span>
           <span class="switch">
             <input type="checkbox" id="optReadingEnabled" />
@@ -47,8 +50,8 @@
 
         <label class="toggle-row">
           <span class="toggle-copy">
-            <span class="toggle-title">หยุดวิดีโออัตโนมัติเมื่อชี้คำ</span>
-            <span class="toggle-desc">เล่นต่อทันทีเมื่อเลื่อนเมาส์ออก</span>
+            <span class="toggle-title" data-i18n="autoPauseTitle">Auto-pause video on hover</span>
+            <span class="toggle-desc" data-i18n="autoPauseDesc">Resumes automatically when cursor leaves</span>
           </span>
           <span class="switch">
             <input type="checkbox" id="optAutoPause" />
@@ -57,24 +60,24 @@
         </label>
 
         <label class="field">
-          <span>รูปภาพในการ์ด Anki</span>
+          <span data-i18n="imageModeLabel">Anki Card Image (Video)</span>
           <select id="selectImageMode">
-            <option value="word">หารูปจากคำศัพท์ (แนะนำ)</option>
-            <option value="screenshot">แคปฉากจากวิดีโอ</option>
-            <option value="none">ไม่แนบรูป</option>
+            <option value="word" data-i18n="imgWord">Word Image (Recommended)</option>
+            <option value="screenshot" data-i18n="imgScreenshot">Video Frame Screenshot</option>
+            <option value="none" data-i18n="imgNone">No Image</option>
           </select>
         </label>
       </section>
 
-      <section class="group" aria-label="ตั้งค่า AnkiConnect">
+      <section class="group" aria-label="AnkiConnect Settings">
         <div class="group-head">
           <h2>AnkiConnect</h2>
-          <button type="button" id="btnCheckAnki" class="btn-ghost">เช็กการเชื่อมต่อ</button>
+          <button type="button" id="btnCheckAnki" class="btn-ghost" data-i18n="checkBtn">Check</button>
         </div>
 
         <label class="field">
           <span>URL</span>
-          <input type="text" id="inputAnkiUrl" placeholder="http://127.0.0.1:8766" spellcheck="false" />
+          <input type="text" id="inputAnkiUrl" placeholder="http://127.0.0.1:8765" spellcheck="false" />
         </label>
 
         <div class="field-grid">
@@ -93,15 +96,15 @@
           </label>
         </div>
 
-        <button type="button" id="btnTestCard" class="btn-primary">
-          ทดสอบส่งการ์ดตัวอย่าง
+        <button type="button" id="btnTestCard" class="btn-primary" data-i18n="testCardBtn">
+          Send Test Card
         </button>
 
         <div id="queueBox" class="queue-box">
-          <span id="queueText" class="queue-text">คิวรอซิงก์: 0 การ์ด</span>
+          <span id="queueText" class="queue-text">Offline queue: 0 cards</span>
           <div class="queue-actions">
-            <button type="button" id="btnSyncQueue" class="btn-ghost">ซิงก์เลย</button>
-            <button type="button" id="btnExportQueue" class="btn-ghost">Export .txt</button>
+            <button type="button" id="btnSyncQueue" class="btn-ghost" data-i18n="syncBtn">Sync</button>
+            <button type="button" id="btnExportQueue" class="btn-ghost" data-i18n="exportBtn">Export .txt</button>
           </div>
         </div>
 
@@ -109,9 +112,9 @@
       </section>
 
       <footer class="footer">
-        <span>ชี้คำ = หยุด &amp; แปล</span>
+        <span data-i18n="footerLeft">Hover / Highlight = Translate</span>
         <span class="sep" aria-hidden="true">·</span>
-        <span>Double-click คำ = ส่งเข้า Anki</span>
+        <span data-i18n="footerRight">Double-click = Save to Anki</span>
       </footer>
     </main>
 

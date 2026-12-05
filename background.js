@@ -4,13 +4,14 @@
 const DEFAULT_SETTINGS = {
   enabled: true,
   readingEnabled: true,
+  uiLang: 'en', // 'en' | 'th'
   autoPause: true,
   imageMode: 'word', // 'word' | 'screenshot' | 'none'
   includeScreenshot: true,
-  ankiUrl: 'http://127.0.0.1:8766',
+  ankiUrl: 'http://127.0.0.1:8765',
   deckName: 'Default',
   modelName: 'Basic',
-  tags: ['lingosub', 'youtube'],
+  tags: ['cardpulse', 'video'],
   targetLang: 'th',
   disabledSites: [],
   subFontSize: null,
@@ -902,7 +903,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             audioUrl: p.audioUrl || '',
             videoTitle: p.pageTitle || '',
             videoUrl: p.pageUrl || '',
-            tags: ['lingosub', 'reading']
+            tags: ['cardpulse', 'reading']
           });
           sendResponse({ ok: true, data });
           break;

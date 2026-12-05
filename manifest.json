@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "LingoSub — Subtitles & Reading Translator → Anki",
-  "version": "0.4.0",
-  "description": "Hover video subtitles or highlight text on any webpage to translate instantly with Part of Speech, Neural AI voice, and double-click to Anki.",
+  "name": "CardPulse — Instant Video & Reading Translator → Anki",
+  "version": "1.0.0",
+  "description": "Hover video subtitles or highlight any webpage text to translate instantly with Part of Speech and double-click to create Anki flashcards.",
   "permissions": [
     "storage",
     "alarms"
@@ -27,7 +27,7 @@
   },
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "LingoSub — Anki Settings",
+    "default_title": "CardPulse — Settings",
     "default_icon": {
       "16": "icons/icon-16.png",
       "48": "icons/icon-48.png",

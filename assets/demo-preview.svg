@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1020"/>
+      <stop offset="100%" stop-color="#131b2e"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3b82f6"/>
+      <stop offset="100%" stop-color="#60a5fa"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="960" height="420" rx="18" fill="url(#bg)"/>
+  <rect x="1" y="1" width="958" height="418" rx="17" fill="none" stroke="rgba(255,255,255,0.1)"/>
+
+  <!-- Header -->
+  <text x="48" y="54" fill="#f8fafc" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="24" font-weight="700">CardPulse</text>
+  <rect x="176" y="34" width="66" height="24" rx="12" fill="rgba(59,130,246,0.2)"/>
+  <text x="209" y="50" text-anchor="middle" fill="#60a5fa" font-family="-apple-system,sans-serif" font-size="12" font-weight="600">v1.0.0</text>
+  <text x="48" y="80" fill="#94a3b8" font-family="-apple-system,sans-serif" font-size="14">Hover video subtitles or highlight any webpage text → instant translation + double-click to Anki.</text>
+
+  <!-- Left Panel: Video Mode -->
+  <rect x="48" y="108" width="416" height="268" rx="14" fill="#0f172a" stroke="rgba(255,255,255,0.1)"/>
+  <text x="70" y="136" fill="#60a5fa" font-family="-apple-system,sans-serif" font-size="12" font-weight="700" letter-spacing="0.06em">VIDEO SUBTITLES MODE</text>
+
+  <!-- Video Popup Card -->
+  <rect x="150" y="152" width="232" height="118" rx="10" fill="#18181b" stroke="rgba(255,255,255,0.14)"/>
+  <text x="166" y="178" fill="#f4f4f5" font-family="-apple-system,sans-serif" font-size="15" font-weight="700">serendipity</text>
+  <rect x="258" y="164" width="32" height="18" rx="9" fill="rgba(255,255,255,0.1)"/>
+  <text x="274" y="177" text-anchor="middle" fill="#d4d4d8" font-family="-apple-system,sans-serif" font-size="11" font-weight="600">(N)</text>
+  <text x="166" y="198" fill="#94a3b8" font-family="-apple-system,sans-serif" font-size="11.5">/ˌser.ənˈdɪp.ɪ.ti/  🔊</text>
+  <text x="166" y="222" fill="#e2e8f0" font-family="-apple-system,sans-serif" font-size="14" font-weight="600">ความบังเอิญที่โชคดี</text>
+  <rect x="166" y="236" width="142" height="22" rx="6" fill="rgba(74,222,128,0.14)"/>
+  <text x="176" y="251" fill="#4ade80" font-family="-apple-system,sans-serif" font-size="11.5" font-weight="600">✓ Added to Anki Deck</text>
+
+  <!-- Subtitle Bar -->
+  <rect x="74" y="302" width="364" height="36" rx="8" fill="rgba(0,0,0,0.78)"/>
+  <text x="92" y="325" fill="#f8fafc" font-family="-apple-system,sans-serif" font-size="15">Finding that shop was pure </text>
+  <rect x="280" y="308" width="90" height="24" rx="5" fill="rgba(59,130,246,0.32)"/>
+  <text x="286" y="325" fill="#93c5fd" font-family="-apple-system,sans-serif" font-size="15" font-weight="700">serendipity</text>
+  <text x="374" y="325" fill="#f8fafc" font-family="-apple-system,sans-serif" font-size="15">.</text>
+
+  <!-- Right Panel: Reading Mode -->
+  <rect x="496" y="108" width="416" height="268" rx="14" fill="#0f172a" stroke="rgba(255,255,255,0.1)"/>
+  <text x="518" y="136" fill="#34d399" font-family="-apple-system,sans-serif" font-size="12" font-weight="700" letter-spacing="0.06em">WEB READING MODE</text>
+
+  <!-- Webpage Text -->
+  <text x="518" y="176" fill="#cbd5e1" font-family="-apple-system,sans-serif" font-size="14">Athletes often </text>
+  <rect x="612" y="159" width="34" height="22" rx="4" fill="rgba(59,130,246,0.38)"/>
+  <text x="616" y="176" fill="#ffffff" font-family="-apple-system,sans-serif" font-size="14" font-weight="700">run</text>
+  <text x="650" y="176" fill="#cbd5e1" font-family="-apple-system,sans-serif" font-size="14"> five miles every morning</text>
+  <text x="518" y="200" fill="#94a3b8" font-family="-apple-system,sans-serif" font-size="14">to build stamina and mental focus.</text>
+
+  <!-- Reading Floating Card -->
+  <rect x="646" y="214" width="242" height="134" rx="12" fill="#18181b" stroke="rgba(255,255,255,0.16)"/>
+  <text x="664" y="242" fill="#f4f4f5" font-family="-apple-system,sans-serif" font-size="16" font-weight="700">Run</text>
+  <rect x="700" y="227" width="32" height="19" rx="9.5" fill="rgba(255,255,255,0.1)"/>
+  <text x="716" y="240" text-anchor="middle" fill="#d4d4d8" font-family="-apple-system,sans-serif" font-size="11.5" font-weight="600">(V)</text>
+  <rect x="844" y="226" width="28" height="20" rx="6" fill="rgba(96,165,250,0.18)"/>
+  <text x="858" y="240" text-anchor="middle" fill="#60a5fa" font-family="-apple-system,sans-serif" font-size="11" font-weight="700">TH</text>
+  <text x="664" y="262" fill="#a1a1aa" font-family="-apple-system,sans-serif" font-size="12">/rʌn/  🔊</text>
+  <text x="664" y="288" fill="#f8fafc" font-family="-apple-system,sans-serif" font-size="15" font-weight="600">วิ่ง, ดำเนินงาน</text>
+  <line x1="664" y1="306" x2="870" y2="306" stroke="rgba(255,255,255,0.08)"/>
+  <text x="664" y="330" fill="#94a3b8" font-family="-apple-system,sans-serif" font-size="11">Double-click to save Anki</text>
+  <rect x="812" y="315" width="58" height="22" rx="6" fill="rgba(96,165,250,0.18)"/>
+  <text x="841" y="330" text-anchor="middle" fill="#60a5fa" font-family="-apple-system,sans-serif" font-size="11" font-weight="700">+ Anki</text>
+</svg>

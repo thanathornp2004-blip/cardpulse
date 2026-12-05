@@ -1,107 +1,58 @@
-<p align="center">
-  <img src="icons/icon-128.png" alt="LingoSub Logo" width="88" height="88" />
-</p>
+# ⚡ CardPulse — Instant Video & Web Reading Translator → Anki
 
-<h1 align="center">LingoSub</h1>
+![CardPulse Preview](assets/demo-preview.svg)
 
-<p align="center">
-  <strong>Learn English naturally on YouTube — hover any subtitle word for instant translation, double-click to save it to Anki.</strong>
-</p>
-
-<p align="center">
-  Chrome / Brave Extension (Manifest V3) • Zero Build Step • Free & Local-First
-</p>
+**CardPulse** is a fast, zero-lag Chrome/Brave Extension (Manifest V3, zero build step) for effortless language immersion. Whether you're **watching YouTube/anime** or **reading articles on the web**, hover or highlight any unknown word to see its instant translation, Part of Speech (`Run (V)`), IPA, and audio — then **double-click** to turn it into an Anki flashcard with full sentence context.
 
 ---
 
-## The Problem
+## ✨ Features
 
-Watching YouTube in English is one of the best ways to build real-world vocabulary, but the workflow is broken:
-
-1. **Constant context switching** — Every time you hear an unfamiliar word, you have to pause the video, open a dictionary tab, look it up, and lose track of what you were watching.
-2. **High friction for Anki flashcards** — Manually copying the word, definition, example sentence, timestamp, and video screenshot into Anki takes so long that most people give up after a few cards.
-3. **Cluttered existing tools** — Many subtitle extensions replace YouTube's clean captions with bulky, distracting boxes or lock Anki export behind monthly subscriptions.
-
-## The Solution
-
-**LingoSub** stays out of your way until you need it. It matches the exact look and size of native YouTube subtitles, and gives you a frictionless mining loop:
-
-- **Hover a word** → Video auto-pauses and shows an instant hovercard with **Thai translation**, **English definition**, **IPA phonetics**, **audio pronunciation**, and on-demand **full-sentence translation**.
-- **Move your mouse away** → Hovercard closes and the video resumes automatically.
-- **Double-click a word** → Instantly creates a rich **Anki flashcard** containing the word, IPA, definitions, highlighted context sentence, a screenshot of the exact video frame, and a clickable YouTube timestamp link.
-
----
-
-## Demo
-
-> *Demo GIF / walkthrough video coming soon.*
-
-<!--
-When your recording is ready, save it as `assets/demo.gif` (or drag-and-drop a video directly into GitHub) and replace the line above with:
-![LingoSub Demo](assets/demo.gif)
--->
+- **🎬 Video Subtitles Mode (YouTube, Miruro, Cinejoy, Watched):**
+  - Hover any subtitle word → auto-pauses video + shows translation, IPA, English definition, word image preview, and audio. Move cursor away → resumes playback automatically.
+  - Draggable & resizable native-feel subtitle bar.
+- **📖 Web Reading Mode (Any Website):**
+  - Highlight any word or phrase → instant floating translation card at the upper-right of your selection (auto light/dark theme in isolated Shadow DOM).
+  - Compact Part of Speech badge (`Run (V)`), IPA, audio pronunciation, and quick `TH / EN` switcher.
+  - Hovering the card keeps it open; **double-click** saves straight to Anki (or `Option/Alt + T` shortcut).
+- **🃏 Unified AnkiConnect + Offline Queue:**
+  - Works out of the box with AnkiConnect (`http://127.0.0.1:8765`).
+  - **Works even when Anki is closed:** Automatically saves cards to an offline queue and syncs later — or export as `.txt` anytime.
+- **⚡ Zero-Lag Architecture:**
+  - In-memory LRU caching for repeated lookups & audio, lazy Shadow DOM creation, and site-scoped video adapters.
+- **🌐 Bilingual Popup (`EN / TH`):**
+  - English by default with a 1-click `EN / TH` toggle in the popup header.
 
 ---
 
-## Features
+## 🚀 Quick Install
 
-- **Native-feeling subtitles** — Tight per-line styling that inherits YouTube's caption font size, plus a hover-only mini toolbar to drag position or resize (`A-` / `A+` / reset).
-- **Instant Hover-to-Pause** — Auto-pauses on word hover and resumes when you move away.
-- **Double-Click to Anki** — Zero accidental exports; sends word, IPA, Thai & English meaning, highlighted sentence, video frame screenshot, and timestamp link directly to Anki.
-- **Audio Pronunciation** — Plays real dictionary/TTS audio directly inside YouTube (proxied via the background service worker to avoid YouTube CSP blocks) with browser speech fallback.
-- **Customizable AnkiConnect Settings** — Configurable AnkiConnect URL/port (useful if default port `8765` is occupied), target Deck, Note Type, and a one-click test card button.
-- **Adapter-Based Architecture** — YouTube logic is isolated in an adapter so other streaming platforms can be added without rewriting the UI or Anki engine.
+### Option 1: Chrome Web Store *(Coming Soon)*
+> Ready-to-upload package is generated at `dist/cardpulse-v1.0.0.zip`.
 
----
+### Option 2: Load Unpacked (Chrome / Brave / Edge)
+1. Download or clone this repository:
+   ```bash
+   git clone https://github.com/thanathornp2004-blip/cardpulse.git
+   ```
+2. Open `chrome://extensions` (or `brave://extensions`) and enable **Developer mode**.
+3. Click **Load unpacked** and select the `cardpulse/` folder.
 
-## Installation
+### AnkiConnect Setup (Optional)
+1. In Anki, install **AnkiConnect** (add-on code: `2055492159`) and restart Anki.
+2. Open the **CardPulse** popup → click **Check** → select your Deck & Note Type.
 
-### 1. Set up Anki + AnkiConnect
-1. Open **Anki** on your computer.
-2. Go to **Tools → Add-ons → Get Add-ons...** (`Shift + Cmd + A` on macOS / `Ctrl + Shift + A` on Windows).
-3. Enter the AnkiConnect code: `2055492159` and restart Anki.
-4. *(Optional)* If port `8765` is already in use on your machine, change `webBindPort` in AnkiConnect's config (e.g., `8766`) and update the URL inside the LingoSub popup.
-
-### 2. Load LingoSub in Chrome or Brave
-1. Download or clone this repository.
-2. Open `chrome://extensions` (or `brave://extensions`).
-3. Enable **Developer mode** (top-right toggle).
-4. Click **Load unpacked** and select the `lingosub` folder.
-5. Open any YouTube video with English subtitles (`CC`) turned on, and hover over a word.
-
----
-
-## Project Structure
-
-```text
-lingosub/
-├── manifest.json              # Chrome Extension Manifest V3 config & permissions
-├── background.js              # Service worker: translation APIs, audio proxy, AnkiConnect
-├── content/
-│   ├── adapters/
-│   │   └── youtube.js         # YouTube caption observer, playback control & frame capture
-│   ├── overlay.js             # Platform-agnostic Shadow DOM subtitle & hovercard UI
-│   └── youtube-hide.css       # Visually hides native captions while keeping DOM updates live
-├── popup/
-│   ├── popup.html             # Extension settings popup
-│   ├── popup.css
-│   └── popup.js
-└── icons/                     # Extension icons (16, 48, 128px)
+### Optional: Free Local Neural AI Voice (`edge-tts`)
+CardPulse uses your browser's built-in voice by default. For an ultra-natural free Neural AI female voice (`en-US-AvaNeural`, no API key required):
+```bash
+pip install edge-tts
+python3 tts_server.py
 ```
 
 ---
 
-## Roadmap
+## 🔒 Privacy
+CardPulse does not collect, track, or sell any user data. See [PRIVACY.md](PRIVACY.md) for full details.
 
-- [x] YouTube hover-to-pause & instant Thai/English dictionary
-- [x] Double-click Anki flashcard export with video frame screenshot & timestamp
-- [x] Draggable & resizable native-style subtitle overlay
-- [ ] Add streaming platform adapters (Netflix, Crunchyroll)
-- [ ] Support additional target languages beyond Thai
-- [ ] Keyboard shortcuts for quick navigation & card saving
-
----
-
-## License
-
-MIT
+## 📄 License
+MIT License — free to use, modify, and share.

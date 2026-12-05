@@ -1,9 +1,66 @@
-// SubMine Popup Script — manages settings, AnkiConnect verification, and test card creation.
+// CardPulse Popup Script — EN/TH i18n, AnkiConnect verification, offline queue & settings.
 
 const optEnabled = document.getElementById('optEnabled');
 const optReadingEnabled = document.getElementById('optReadingEnabled');
 const optAutoPause = document.getElementById('optAutoPause');
+const btnUiLang = document.getElementById('btnUiLang');
 const selectImageMode = document.getElementById('selectImageMode');
+
+const I18N = {
+  en: {
+    subtitle: 'Video & Reading → Anki',
+    badgeIdle: 'Checking',
+    videoTitle: 'Video Subtitles Mode',
+    videoDesc: 'Hover subtitles to pause & translate',
+    readingTitle: 'Web Reading Mode',
+    readingDesc: 'Highlight any text to translate & save',
+    autoPauseTitle: 'Auto-pause video on hover',
+    autoPauseDesc: 'Resumes automatically when cursor leaves',
+    imageModeLabel: 'Anki Card Image (Video)',
+    imgWord: 'Word Image (Recommended)',
+    imgScreenshot: 'Video Frame Screenshot',
+    imgNone: 'No Image',
+    checkBtn: 'Check',
+    testCardBtn: 'Send Test Card',
+    syncBtn: 'Sync',
+    exportBtn: 'Export .txt',
+    footerLeft: 'Hover / Highlight = Translate',
+    footerRight: 'Double-click = Save to Anki'
+  },
+  th: {
+    subtitle: 'ดูคลิป & อ่านเว็บ → Anki',
+    badgeIdle: 'รอตรวจสอบ',
+    videoTitle: 'โหมดซับวิดีโอ',
+    videoDesc: 'ชี้คำบนซับเพื่อหยุดและแปลทันที',
+    readingTitle: 'โหมดอ่านเว็บ (ไฮไลต์แปล)',
+    readingDesc: 'ไฮไลต์ข้อความเพื่อแปล + ดับเบิลคลิกเก็บคำ',
+    autoPauseTitle: 'หยุดวิดีโออัตโนมัติเมื่อชี้คำ',
+    autoPauseDesc: 'เล่นต่อทันทีเมื่อเลื่อนเมาส์ออก',
+    imageModeLabel: 'รูปภาพในการ์ด Anki (วิดีโอ)',
+    imgWord: 'หารูปจากคำศัพท์ (แนะนำ)',
+    imgScreenshot: 'แคปฉากจากวิดีโอ',
+    imgNone: 'ไม่แนบรูป',
+    checkBtn: 'เช็กการเชื่อมต่อ',
+    testCardBtn: 'ทดสอบส่งการ์ดตัวอย่าง',
+    syncBtn: 'ซิงก์เลย',
+    exportBtn: 'Export .txt',
+    footerLeft: 'ชี้ / ไฮไลต์ = แปล',
+    footerRight: 'Double-click = ส่งเข้า Anki'
+  }
+};
+
+let currentUiLang = 'en';
+
+function applyUiLang(lang) {
+  currentUiLang = lang === 'th' ? 'th' : 'en';
+  const dict = I18N[currentUiLang];
+  document.documentElement.lang = currentUiLang;
+  if (btnUiLang) btnUiLang.textContent = currentUiLang.toUpperCase();
+  document.querySelectorAll('[data-i18n]').forEach((el) => {
+    const key = el.getAttribute('data-i18n');
+    if (dict[key]) el.textContent = dict[key];
+  });
+}
 const inputAnkiUrl = document.getElementById('inputAnkiUrl');
 const selectDeck = document.getElementById('selectDeck');
 const selectModel = document.getElementById('selectModel');
@@ -57,7 +114,8 @@ async function saveCurrentSettings() {
       autoPause: optAutoPause.checked,
       imageMode,
       includeScreenshot: imageMode === 'screenshot',
-      ankiUrl: inputAnkiUrl.value.trim() || 'http://127.0.0.1:8766',
+      ankiUrl: inputAnkiUrl.value.trim() || 'http://127.0.0.1:8765',
+      uiLang: currentUiLang,
       deckName: selectDeck.value,
       modelName: selectModel.value
     }
@@ -203,16 +261,23 @@ async function init() {
   const res = await sendMessage({ type: 'GET_SETTINGS' });
   const settings = res.ok && res.data ? res.data : {};
 
+  applyUiLang(settings.uiLang || 'en');
   optEnabled.checked = settings.enabled !== false;
   if (optReadingEnabled) optReadingEnabled.checked = settings.readingEnabled !== false;
   optAutoPause.checked = settings.autoPause !== false;
   selectImageMode.value =
     settings.imageMode || (settings.includeScreenshot === false ? 'none' : 'word');
-  inputAnkiUrl.value = settings.ankiUrl || 'http://127.0.0.1:8766';
+  inputAnkiUrl.value = settings.ankiUrl || 'http://127.0.0.1:8765';
 
   populateSelect(selectDeck, [settings.deckName || 'Default'], settings.deckName || 'Default');
   populateSelect(selectModel, [settings.modelName || 'Basic'], settings.modelName || 'Basic');
 
+  if (btnUiLang) {
+    btnUiLang.addEventListener('click', () => {
+      applyUiLang(currentUiLang === 'en' ? 'th' : 'en');
+      saveCurrentSettings();
+    });
+  }
   optEnabled.addEventListener('change', saveCurrentSettings);
   if (optReadingEnabled) optReadingEnabled.addEventListener('change', saveCurrentSettings);
   optAutoPause.addEventListener('change', saveCurrentSettings);
