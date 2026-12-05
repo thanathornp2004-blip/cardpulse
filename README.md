@@ -10,7 +10,7 @@
 
 ## ✨ Features
 
-- **🎬 Video Subtitles Mode (YouTube, Miruro, Cinejoy, Watched):**
+- **🎬 Video Subtitles Mode (YouTube & Streaming Sites):**
   - Hover any subtitle word → auto-pauses video + shows translation, IPA, English definition, word image preview, and audio. Move cursor away → resumes playback automatically.
   - Draggable & resizable native-feel subtitle bar.
 - **📖 Web Reading Mode (Any Website):**
