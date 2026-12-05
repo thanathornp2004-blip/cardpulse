@@ -243,6 +243,9 @@
       .lr-def { margin-top: 4px; font-size: 12px; color: var(--lr-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .lr-footer { margin-top: 9px; padding-top: 7px; border-top: 1px solid var(--lr-divider); display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--lr-muted); }
       .lr-anki-btn { border: none; background: var(--lr-accent-bg); color: var(--lr-accent); font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 6px; cursor: pointer; }
+      .lr-ai-btn { border: 1px solid var(--lr-border); background: transparent; color: var(--lr-text); font-size: 11px; font-weight: 600; padding: 3px 7px; border-radius: 6px; cursor: pointer; }
+      .lr-ai-btn:hover { background: var(--lr-pos-bg); }
+      .lr-ai-box { margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: var(--lr-pos-bg); font-size: 12px; line-height: 1.45; color: var(--lr-text); white-space: pre-wrap; max-height: 150px; overflow-y: auto; }
       .lr-status { margin-top: 7px; padding: 4px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 550; }
       .lr-status.success { background: var(--lr-success-bg); color: var(--lr-success); }
       .lr-status.error { background: var(--lr-error-bg); color: var(--lr-error); }
@@ -308,7 +311,7 @@
     positionCard(rect);
   }
 
-  function renderResult(data, statusMsg = null) {
+  function renderResult(data, statusMsg = null, aiText = null) {
     ensureShadowHost();
     const displayWord = data.text.length > 60 ? data.text.slice(0, 60) + '…' : data.text;
     const posBadge = data.posShort ? `<span class="lr-pos">(${escapeHtml(data.posShort)})</span>` : '';
@@ -316,6 +319,7 @@
     const audioBtn = data.isSingleWord ? `<button class="lr-icon-btn" data-action="audio" title="Listen">🔊</button>` : '';
     const phoneticHtml = data.phonetic ? `<div class="lr-phonetic">${escapeHtml(data.phonetic)}</div>` : '';
     const defHtml = data.definition ? `<div class="lr-def">${escapeHtml(data.definition)}</div>` : '';
+    const aiHtml = aiText ? `<div class="lr-ai-box">${escapeHtml(aiText)}</div>` : '';
     const statusHtml = statusMsg ? `<div class="lr-status ${statusMsg.type}">${escapeHtml(statusMsg.text)}</div>` : '';
 
     cardEl.innerHTML = `
@@ -332,10 +336,14 @@
       ${phoneticHtml}
       <div class="lr-translation">${escapeHtml(data.translation || '—')}</div>
       ${defHtml}
+      ${aiHtml}
       ${statusHtml}
       <div class="lr-footer">
-        <span>Double-click to save Anki</span>
-        <button class="lr-anki-btn" data-action="anki">+ Anki</button>
+        <span>Double-click to save</span>
+        <div style="display:flex;gap:5px;align-items:center;">
+          <button class="lr-ai-btn" data-action="ai" title="AI Contextual Explanation">✨ AI</button>
+          <button class="lr-anki-btn" data-action="anki">+ Anki</button>
+        </div>
       </div>
     `;
 
@@ -350,6 +358,25 @@
       settings.targetLang = nextLang;
       chrome.runtime.sendMessage({ type: 'SAVE_SETTINGS', payload: { targetLang: nextLang } });
       runLookup(data.text, currentAnchorRect, currentSentence, nextLang);
+    });
+
+    cardEl.querySelector('[data-action="ai"]')?.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      renderResult(data, null, '✨ Thinking…');
+      try {
+        const res = await chrome.runtime.sendMessage({
+          type: 'AI_EXPLAIN_CONTEXT',
+          payload: {
+            text: data.text,
+            sentence: currentSentence,
+            targetLang: data.targetLang || settings.targetLang || 'th'
+          }
+        });
+        if (!res?.ok) throw new Error(res?.error || 'AI error');
+        renderResult(data, null, res.data.explanation || 'No explanation');
+      } catch (err) {
+        renderResult(data, { type: 'error', text: err?.message || 'AI failed' });
+      }
     });
 
     cardEl.querySelector('[data-action="anki"]')?.addEventListener('click', (e) => {
@@ -441,9 +468,57 @@
     if (cardEl && cardEl.style.display !== 'none') hideCard();
   });
 
+  // -------------------------------------------------------------------------
+  // Paragraph Bilingual Translate (Option/Alt + Hover Paragraph)
+  // -------------------------------------------------------------------------
+  let lastHoveredEl = null;
+
+  document.addEventListener('mousemove', (e) => {
+    lastHoveredEl = e.target;
+  }, { passive: true });
+
+  async function toggleBilingualParagraph() {
+    if (!isReadingActive() || !lastHoveredEl) return;
+    if (isIgnoredTarget(lastHoveredEl)) return;
+
+    const block = lastHoveredEl.closest?.('p, li, blockquote, h1, h2, h3, h4, dd, td');
+    if (!block) return;
+
+    const existing = block.querySelector(':scope > .cp-bilingual-block');
+    if (existing) {
+      existing.remove();
+      return;
+    }
+
+    const text = (block.innerText || block.textContent || '').replace(/\s+/g, ' ').trim();
+    if (!text || text.length < 4 || text.length > 1500) return;
+
+    const div = document.createElement('div');
+    div.className = 'cp-bilingual-block';
+    div.style.cssText =
+      'margin-top:6px;padding:4px 10px;border-left:3px solid #3b82f6;font-size:0.92em;line-height:1.5;opacity:0.86;font-weight:400;';
+    div.textContent = 'Translating paragraph…';
+    block.appendChild(div);
+
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: 'LOOKUP_READING',
+        payload: { text, targetLang: settings.targetLang || 'th' }
+      });
+      if (!res?.ok || !res.data?.translation) throw new Error('Failed');
+      div.textContent = res.data.translation;
+    } catch {
+      div.remove();
+    }
+  }
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       hideCard();
+      return;
+    }
+    if (e.key === 'Alt' && !e.repeat) {
+      toggleBilingualParagraph();
       return;
     }
     if (e.altKey && (e.key === 't' || e.key === 'T' || e.code === 'KeyT')) {
