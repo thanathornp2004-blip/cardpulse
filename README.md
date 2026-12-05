@@ -1,5 +1,7 @@
 # ⚡ CardPulse — Instant Video & Web Reading Translator → Anki
 
+> **English** | [ภาษาไทย](README.th.md)
+
 ![CardPulse Preview](assets/demo-preview.svg)
 
 **CardPulse** is a fast, zero-lag Chrome/Brave Extension (Manifest V3, zero build step) for effortless language immersion. Whether you're **watching YouTube/anime** or **reading articles on the web**, hover or highlight any unknown word to see its instant translation, Part of Speech (`Run (V)`), IPA, and audio — then **double-click** to turn it into an Anki flashcard with full sentence context.
