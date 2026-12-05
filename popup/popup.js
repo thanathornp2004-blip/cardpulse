@@ -4,9 +4,6 @@ const optEnabled = document.getElementById('optEnabled');
 const optReadingEnabled = document.getElementById('optReadingEnabled');
 const optAutoPause = document.getElementById('optAutoPause');
 const btnUiLang = document.getElementById('btnUiLang');
-const btnOpenReview = document.getElementById('btnOpenReview');
-const selectAiProvider = document.getElementById('selectAiProvider');
-const inputAiKey = document.getElementById('inputAiKey');
 const selectImageMode = document.getElementById('selectImageMode');
 
 const I18N = {
@@ -119,8 +116,6 @@ async function saveCurrentSettings() {
       includeScreenshot: imageMode === 'screenshot',
       ankiUrl: inputAnkiUrl.value.trim() || 'http://127.0.0.1:8765',
       uiLang: currentUiLang,
-      aiProvider: selectAiProvider ? selectAiProvider.value : 'gemini',
-      aiApiKey: inputAiKey ? inputAiKey.value.trim() : '',
       deckName: selectDeck.value,
       modelName: selectModel.value
     }
@@ -283,16 +278,6 @@ async function init() {
       saveCurrentSettings();
     });
   }
-  if (selectAiProvider) selectAiProvider.value = settings.aiProvider || 'gemini';
-  if (inputAiKey) inputAiKey.value = settings.aiApiKey || '';
-  if (selectAiProvider) selectAiProvider.addEventListener('change', saveCurrentSettings);
-  if (inputAiKey) inputAiKey.addEventListener('change', saveCurrentSettings);
-  if (btnOpenReview) {
-    btnOpenReview.addEventListener('click', () => {
-      chrome.tabs.create({ url: chrome.runtime.getURL('review/review.html') });
-    });
-  }
-
   optEnabled.addEventListener('change', saveCurrentSettings);
   if (optReadingEnabled) optReadingEnabled.addEventListener('change', saveCurrentSettings);
   optAutoPause.addEventListener('change', saveCurrentSettings);

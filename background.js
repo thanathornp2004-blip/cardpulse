@@ -13,8 +13,6 @@ const DEFAULT_SETTINGS = {
   modelName: 'Basic',
   tags: ['cardpulse', 'video'],
   targetLang: 'th',
-  aiProvider: 'gemini', // 'gemini' | 'groq' | 'ollama'
-  aiApiKey: '',
   disabledSites: [],
   subFontSize: null,
   subPosX: null,
@@ -893,33 +891,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           sendResponse({ ok: true, data });
           break;
         }
-        case 'AI_EXPLAIN_CONTEXT': {
-          const data = await explainWordWithAI(message.payload || {});
-          sendResponse({ ok: true, data });
-          break;
-        }
-        case 'WORD_BANK_LIST': {
-          const data = await getWordBank();
-          sendResponse({ ok: true, data });
-          break;
-        }
-        case 'WORD_BANK_DELETE': {
-          const data = await deleteFromWordBank(message.payload?.id);
-          sendResponse({ ok: true, data });
-          break;
-        }
         case 'SAVE_READING_WORD': {
           const p = message.payload || {};
-          await addToWordBank({
-            word: p.text || '',
-            posShort: p.posShort || '',
-            phonetic: p.phonetic || '',
-            translation: p.translation || '',
-            definition: p.definition || '',
-            sentence: p.sentence || '',
-            pageTitle: p.pageTitle || '',
-            pageUrl: p.pageUrl || ''
-          });
           const data = await createAnkiCard({
             word: p.text || '',
             thaiTranslation: p.translation || '',
@@ -1082,98 +1055,6 @@ async function synthesizeLocalNeuralTts(text) {
   const dataUrl = `data:audio/mpeg;base64,${arrayBufferToBase64(buf)}`;
   lruSet(TTS_CACHE, key, dataUrl);
   return { audioUrl: dataUrl };
-}
-
-// ---------------------------------------------------------------------------
-// Built-in Word Bank (works with or without Anki)
-// ---------------------------------------------------------------------------
-const WORD_BANK_KEY = 'cardpulse_word_bank';
-
-async function getWordBank() {
-  const stored = await chrome.storage.local.get({ [WORD_BANK_KEY]: [] });
-  return Array.isArray(stored[WORD_BANK_KEY]) ? stored[WORD_BANK_KEY] : [];
-}
-
-async function addToWordBank(entry) {
-  const word = String(entry.word || '').trim();
-  if (!word) return;
-  const list = await getWordBank();
-  if (list.some((item) => item.word.toLowerCase() === word.toLowerCase())) return;
-  list.unshift({
-    id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-    ...entry,
-    word,
-    savedAt: new Date().toISOString()
-  });
-  await chrome.storage.local.set({ [WORD_BANK_KEY]: list.slice(0, 500) });
-}
-
-async function deleteFromWordBank(id) {
-  const list = (await getWordBank()).filter((item) => item.id !== id);
-  await chrome.storage.local.set({ [WORD_BANK_KEY]: list });
-  return list;
-}
-
-// ---------------------------------------------------------------------------
-// Optional BYOK AI Context Explain (Gemini / Groq / Ollama)
-// ---------------------------------------------------------------------------
-async function explainWordWithAI({ text, sentence, targetLang = 'th' }) {
-  const settings = await getSettings();
-  const provider = settings.aiProvider || 'gemini';
-  const apiKey = String(settings.aiApiKey || '').trim();
-  const langName = targetLang === 'en' ? 'English' : 'Thai';
-
-  const prompt =
-    `Explain the word/phrase "${text}" in the context of this sentence: "${sentence || text}". ` +
-    `Reply concisely in ${langName} (max 3 short bullet points): 1) Contextual meaning, 2) Part of speech & grammar role, 3) One short example.`;
-
-  if (provider === 'ollama') {
-    const res = await fetch('http://127.0.0.1:11434/api/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'llama3.2', prompt, stream: false })
-    });
-    if (!res.ok) throw new Error('Ollama not running on 127.0.0.1:11434');
-    const data = await res.json();
-    return { explanation: (data?.response || '').trim() };
-  }
-
-  if (!apiKey) {
-    throw new Error('Add a free Gemini/Groq API Key in CardPulse Popup (or select Ollama)');
-  }
-
-  if (provider === 'groq') {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        model: 'llama-3.1-8b-instant',
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: 220
-      })
-    });
-    if (!res.ok) throw new Error(`Groq HTTP ${res.status}`);
-    const data = await res.json();
-    return { explanation: (data?.choices?.[0]?.message?.content || '').trim() };
-  }
-
-  // Default: Gemini (free tier)
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { maxOutputTokens: 220 }
-    })
-  });
-  if (!res.ok) throw new Error(`Gemini HTTP ${res.status}`);
-  const data = await res.json();
-  const explanation = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-  return { explanation: explanation.trim() };
 }
 
 // Auto-sync offline queue periodically and on browser startup
