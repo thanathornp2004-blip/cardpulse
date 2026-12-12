@@ -10,6 +10,467 @@
       this.rafId = null;
       this.onSubtitleCallback = null;
       this.onNavigateCallback = null;
+      this.onLyricsStateCallback = null;
+      this.defaultLyricsOffset = 0.4;
+      this.lyricsLines = [];
+      this.lyricsTrackName = '';
+      this.lyricsArtistName = '';
+      this.lyricsOffset = this.defaultLyricsOffset;
+      this.lyricsVideoId = '';
+      this.lyricsChapterKey = '';
+      this.lyricsChapterStart = 0;
+      this.lyricsFetchState = 'idle'; // idle | loading | done
+      this.hasSeenNativeCaption = false;
+      this.usingLyrics = false;
+      this.seekBoundVideo = null;
+    }
+
+    emitLyricsState() {
+      if (typeof this.onLyricsStateCallback === 'function') {
+        this.onLyricsStateCallback();
+      }
+    }
+
+    getCurrentVideoId() {
+      try {
+        const u = new URL(window.location.href);
+        return u.pathname === '/watch' ? (u.searchParams.get('v') || '') : '';
+      } catch (_err) {
+        return '';
+      }
+    }
+
+    isDomSyncedToVideo(videoId) {
+      if (!videoId) return false;
+      const flexy = document.querySelector('ytd-watch-flexy');
+      if (flexy) {
+        const domId = flexy.getAttribute('video-id');
+        if (domId && domId !== videoId) return false;
+      }
+      return true;
+    }
+
+    resetLyricsState() {
+      this.lyricsLines = [];
+      this.lyricsTrackName = '';
+      this.lyricsArtistName = '';
+      this.lyricsOffset = this.defaultLyricsOffset;
+      this.lyricsVideoId = '';
+      this.lyricsChapterKey = '';
+      this.lyricsChapterStart = 0;
+      this.lyricsFetchState = 'idle';
+      this.hasSeenNativeCaption = false;
+      this.usingLyrics = false;
+      this.lastText = '';
+      if (this.onSubtitleCallback) {
+        this.onSubtitleCallback('');
+      }
+      this.emitLyricsState();
+    }
+
+    getChannelName() {
+      const el =
+        document.querySelector('ytd-watch-metadata ytd-channel-name a') ||
+        document.querySelector('#owner #channel-name a') ||
+        document.querySelector('#upload-info #channel-name a');
+      return (el?.textContent || '').trim();
+    }
+
+    parseTimeString(str) {
+      const m = String(str || '').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (!m) return null;
+      if (m[3] !== undefined) {
+        return parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + parseInt(m[3], 10);
+      }
+      return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+    }
+
+    extractDescriptionTracklist(videoDuration) {
+      const points = [];
+      const descRoot =
+        document.querySelector('ytd-watch-metadata #description') ||
+        document.querySelector('#description-inner') ||
+        document.querySelector('#description');
+      if (!descRoot) return points;
+
+      // Method A: timestamp links (?t= / &t=) paired with text on the same line
+      const links = descRoot.querySelectorAll('a[href*="&t="], a[href*="?t="]');
+      for (const a of links) {
+        const m = (a.getAttribute('href') || '').match(/[?&]t=(\d+)/);
+        if (!m) continue;
+        const secs = parseInt(m[1], 10);
+        if (!Number.isFinite(secs) || secs >= videoDuration) continue;
+
+        // Read sibling text after or before the link on the same line
+        let lineTitle = '';
+        let sib = a.nextSibling;
+        while (sib) {
+          if (sib.nodeType === Node.ELEMENT_NODE && (sib.tagName === 'BR' || sib.tagName === 'A')) break;
+          const txt = sib.textContent || '';
+          const nlIdx = txt.indexOf('\n');
+          if (nlIdx !== -1) {
+            lineTitle += txt.slice(0, nlIdx);
+            break;
+          }
+          lineTitle += txt;
+          sib = sib.nextSibling;
+        }
+        lineTitle = lineTitle.replace(/^[\s\-–—:|•·.)\]]+/, '').trim();
+        if (!lineTitle && a.previousSibling) {
+          const prevTxt = (a.previousSibling.textContent || '').split('\n').pop() || '';
+          lineTitle = prevTxt.replace(/[\s\-–—:|•·(\[]+$/, '').trim();
+        }
+        points.push({ secs, title: lineTitle });
+      }
+
+      // Method B: scan plain text lines like "00:00 Song Name" or "Song Name 03:20"
+      if (points.length < 2) {
+        const rawText = descRoot.innerText || descRoot.textContent || '';
+        for (const rawLine of rawText.split(/\r?\n/)) {
+          const line = rawLine.trim();
+          if (!line || line.length > 140) continue;
+          const leadMatch = line.match(/^(?:\d+\s*[\.\)\-]\s*)?(\d{1,2}:\d{2}(?::\d{2})?)\s*[\-–—:|•·]?\s*(.+)$/);
+          if (leadMatch) {
+            const secs = this.parseTimeString(leadMatch[1]);
+            const title = leadMatch[2].trim();
+            if (secs !== null && secs < videoDuration && title.length >= 2) {
+              points.push({ secs, title });
+              continue;
+            }
+          }
+          const trailMatch = line.match(/^(.+?)\s*[\-–—:|•·]?\s*(\d{1,2}:\d{2}(?::\d{2})?)$/);
+          if (trailMatch) {
+            const secs = this.parseTimeString(trailMatch[2]);
+            const title = trailMatch[1].replace(/^\d+\s*[\.\)\-]\s*/, '').trim();
+            if (secs !== null && secs < videoDuration && title.length >= 2) {
+              points.push({ secs, title });
+            }
+          }
+        }
+      }
+
+      // Deduplicate & sort ascending
+      const sorted = [];
+      const seen = new Set();
+      for (const tp of points.sort((a, b) => a.secs - b.secs)) {
+        if (!seen.has(tp.secs)) {
+          seen.add(tp.secs);
+          sorted.push(tp);
+        }
+      }
+      return sorted;
+    }
+
+    getChapterInfo() {
+      const video = this.getVideo();
+      if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return null;
+
+      const titleEl = document.querySelector('.ytp-chapter-title-content');
+      const domChapterTitle = (titleEl?.textContent || '').trim();
+
+      // 1. Exact timestamps from YouTube chapter panel (ytd-macro-markers-list-item-renderer)
+      let timePoints = [];
+      const markerEls = document.querySelectorAll('ytd-macro-markers-list-item-renderer');
+      for (const el of markerEls) {
+        const timeStr = el.querySelector('#time')?.textContent?.trim() || '';
+        const titleStr = el.querySelector('h4')?.textContent?.trim() || '';
+        const secs = this.parseTimeString(timeStr);
+        if (secs !== null && secs < video.duration) {
+          timePoints.push({ secs, title: titleStr });
+        }
+      }
+
+      // 2. Description tracklist (works even when video has NO YouTube chapters on progress bar!)
+      if (timePoints.length < 2) {
+        const descPoints = this.extractDescriptionTracklist(video.duration);
+        if (descPoints.length >= 2) {
+          timePoints = descPoints;
+        }
+      }
+
+      if (timePoints.length >= 2) {
+        const sorted = [];
+        const seen = new Set();
+        for (const tp of timePoints.sort((a, b) => a.secs - b.secs)) {
+          if (!seen.has(tp.secs)) {
+            seen.add(tp.secs);
+            sorted.push(tp);
+          }
+        }
+        let idx = 0;
+        for (let i = sorted.length - 1; i >= 0; i--) {
+          if (sorted[i].secs <= video.currentTime + 0.5) {
+            idx = i;
+            break;
+          }
+        }
+        const start = sorted[idx].secs;
+        const nextSecs = idx + 1 < sorted.length ? sorted[idx + 1].secs : video.duration;
+        const duration = Math.max(30, nextSecs - start);
+        const title = domChapterTitle || sorted[idx].title || '';
+        if (title) {
+          return { title, start, duration };
+        }
+      }
+
+      // If no tracklist and no YouTube chapter title on progress bar, not a playlist/chaptered video
+      if (!domChapterTitle) return null;
+
+      // 3. Fallback: YouTube progress bar chapter segment widths (direct children only)
+      let start = null;
+      let duration = video.duration;
+      const container = document.querySelector('.ytp-chapters-container');
+      const segs = container
+        ? Array.from(container.children).filter(
+            (el) => el.classList.contains('ytp-chapter-hover-container') || el.tagName === 'DIV'
+          )
+        : [];
+      if (segs.length > 1) {
+        const widths = segs.map((el) => {
+          const w = parseFloat(el.style.width);
+          return Number.isFinite(w) && w > 0 ? w : el.getBoundingClientRect().width;
+        });
+        const totalWidth = widths.reduce((a, b) => a + b, 0);
+        if (totalWidth > 0) {
+          const curRatio = Math.max(0, Math.min(1, video.currentTime / video.duration));
+          let acc = 0;
+          for (let i = 0; i < widths.length; i++) {
+            const segRatio = widths[i] / totalWidth;
+            if (curRatio <= acc + segRatio + 0.0005 || i === widths.length - 1) {
+              start = acc * video.duration;
+              duration = segRatio * video.duration;
+              break;
+            }
+            acc += segRatio;
+          }
+        }
+      }
+
+      if (start === null) {
+        const isFirstChapter = /^\s*1\b/.test(domChapterTitle) || video.currentTime < 30;
+        start = isFirstChapter ? 0 : video.currentTime;
+      }
+
+      return { title: domChapterTitle, start, duration };
+    }
+
+    buildLyricsQuery(videoTitle, chapterTitle) {
+      if (!chapterTitle) return videoTitle;
+      const cleanedChapter = chapterTitle.replace(/^\s*\d+\s*[\.\)\-:]\s*/, '').trim();
+      if (!cleanedChapter) return videoTitle;
+
+      // If chapter has "Artist - Track" (not just "Track - Acoustic/Remix/Live/Ver."), use it directly
+      const dashParts = cleanedChapter.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+      if (dashParts) {
+        const right = dashParts[2].trim();
+        const isVersionSuffix = /^(acoustic|live|remix|demo|instrumental|ver\.?|version|bonus|reprise|outro|intro|slowed|sped\s*up)/i.test(right);
+        if (!isVersionSuffix) {
+          return cleanedChapter;
+        }
+      }
+
+      const artistMatch = (videoTitle || '').match(/^(.+?)\s+[-–—]\s+/);
+      if (artistMatch && artistMatch[1].trim().length >= 2) {
+        const candidateArtist = artistMatch[1].trim();
+        if (!/^(playlist|mix|full\s*album|full\s*ep|best\s*of|top\s*\d+)/i.test(candidateArtist)) {
+          return `${candidateArtist} - ${cleanedChapter}`;
+        }
+      }
+      return cleanedChapter;
+    }
+
+    hasActiveLyrics() {
+      return this.usingLyrics && this.lyricsLines.length > 0;
+    }
+
+    hasLoadedLyrics() {
+      return !this.hasSeenNativeCaption && this.lyricsLines.length > 0;
+    }
+
+    getLyricsTrackLabel() {
+      if (this.lyricsArtistName && this.lyricsTrackName) {
+        return `${this.lyricsArtistName} — ${this.lyricsTrackName}`;
+      }
+      return this.lyricsTrackName || '';
+    }
+
+    getLyricsLines() {
+      const out = [];
+      for (let i = 0; i < this.lyricsLines.length; i++) {
+        const l = this.lyricsLines[i];
+        if (l.text && l.text.trim()) {
+          out.push({ index: i, time: l.time, text: l.text.trim() });
+        }
+      }
+      return out;
+    }
+
+    getActiveLyricIndex() {
+      if (!this.lyricsLines.length) return -1;
+      const video = this.getVideo();
+      if (!video) return -1;
+      const t = video.currentTime - this.lyricsChapterStart + this.lyricsOffset;
+      for (let i = this.lyricsLines.length - 1; i >= 0; i--) {
+        if (this.lyricsLines[i].time <= t) {
+          return i;
+        }
+      }
+      return -1;
+    }
+
+    getLyricsOffset() {
+      return Math.round((this.lyricsOffset - this.defaultLyricsOffset) * 10) / 10;
+    }
+
+    persistLyricsOffset() {
+      if (!this.lyricsChapterKey) return;
+      try {
+        localStorage.setItem(`cp_lrc_off_${this.lyricsChapterKey}`, String(this.lyricsOffset));
+      } catch (_err) {}
+    }
+
+    adjustLyricsOffset(delta) {
+      this.lyricsOffset = Math.round((this.lyricsOffset + delta) * 10) / 10;
+      this.persistLyricsOffset();
+      this.lastText = '';
+      this.syncCaption();
+      this.emitLyricsState();
+      return this.getLyricsOffset();
+    }
+
+    // Sync ANY chosen lyric line to the exact current second of the video!
+    syncLyricsToLine(lineIndex) {
+      const video = this.getVideo();
+      if (!video || !this.lyricsLines.length) return this.getLyricsOffset();
+      const target = this.lyricsLines[lineIndex];
+      if (!target || !target.text || !target.text.trim()) return this.getLyricsOffset();
+      const songTime = video.currentTime - this.lyricsChapterStart;
+      this.lyricsOffset = Math.round((target.time - songTime + 0.15) * 10) / 10;
+      this.persistLyricsOffset();
+      this.lastText = '';
+      this.syncCaption();
+      this.emitLyricsState();
+      return this.getLyricsOffset();
+    }
+
+    syncLyricsStartHere() {
+      const idx = this.lyricsLines.findIndex((l) => l.text && l.text.trim());
+      if (idx === -1) return this.getLyricsOffset();
+      return this.syncLyricsToLine(idx);
+    }
+
+    resetLyricsOffset() {
+      this.lyricsOffset = this.defaultLyricsOffset;
+      if (this.lyricsChapterKey) {
+        try {
+          localStorage.removeItem(`cp_lrc_off_${this.lyricsChapterKey}`);
+        } catch (_err) {}
+      }
+      this.lastText = '';
+      this.syncCaption();
+      this.emitLyricsState();
+      return this.getLyricsOffset();
+    }
+
+    maybeFetchLyrics() {
+      const videoId = this.getCurrentVideoId();
+      if (!videoId || !this.isDomSyncedToVideo(videoId)) return;
+
+      if (this.lyricsVideoId !== videoId) {
+        this.resetLyricsState();
+        this.lyricsVideoId = videoId;
+      }
+
+      const chapter = this.getChapterInfo();
+      const chapterKey = `${videoId}::${chapter ? chapter.title : ''}`;
+      if (this.lyricsChapterKey && this.lyricsChapterKey !== chapterKey) {
+        // Chapter/song changed in playlist -> completely reset previous song's lyrics & offset!
+        this.lyricsLines = [];
+        this.lyricsTrackName = '';
+        this.lyricsArtistName = '';
+        this.lyricsOffset = this.defaultLyricsOffset;
+        this.lyricsFetchState = 'idle';
+        this.usingLyrics = false;
+        this.lastText = '';
+        if (this.onSubtitleCallback) this.onSubtitleCallback('');
+        this.emitLyricsState();
+      }
+
+      if (this.lyricsFetchState !== 'idle' || this.hasSeenNativeCaption) return;
+
+      const meta = this.getVideoMeta();
+      const video = this.getVideo();
+      if (!meta.title || meta.title === 'YouTube' || !video || !Number.isFinite(video.duration)) {
+        return;
+      }
+
+      const targetDuration = chapter ? chapter.duration : video.duration;
+      const maxDuration = chapter ? 7200 : 900;
+      if (video.duration < 30 || video.duration > maxDuration) {
+        return;
+      }
+
+      const queryTitle = this.buildLyricsQuery(meta.title, chapter ? chapter.title : '');
+      const channelName = this.getChannelName();
+      this.lyricsChapterKey = chapterKey;
+      this.lyricsChapterStart = chapter ? chapter.start : 0;
+      this.lyricsOffset = this.defaultLyricsOffset;
+      try {
+        const savedOff = parseFloat(localStorage.getItem(`cp_lrc_off_${chapterKey}`));
+        if (Number.isFinite(savedOff)) {
+          this.lyricsOffset = savedOff;
+        }
+      } catch (_err) {}
+      this.lyricsFetchState = 'loading';
+      const reqKey = chapterKey;
+
+      chrome.runtime.sendMessage(
+        { type: 'FETCH_LYRICS', title: queryTitle, duration: targetDuration, channelName },
+        (res) => {
+          if (chrome.runtime.lastError) {
+            this.lyricsFetchState = 'done';
+            return;
+          }
+          if (this.lyricsChapterKey !== reqKey || this.getCurrentVideoId() !== videoId) return;
+          this.lyricsFetchState = 'done';
+          if (res?.ok && res.data?.found && Array.isArray(res.data.lines) && res.data.lines.length) {
+            this.lyricsLines = res.data.lines;
+            this.lyricsTrackName = res.data.trackName || '';
+            this.lyricsArtistName = res.data.artistName || '';
+            this.syncCaption();
+            this.emitLyricsState();
+          }
+        }
+      );
+    }
+
+    readCurrentLyricText() {
+      if (!this.lyricsLines.length) return '';
+      const video = this.getVideo();
+      if (!video) return '';
+      const t = video.currentTime - this.lyricsChapterStart + this.lyricsOffset;
+      for (let i = this.lyricsLines.length - 1; i >= 0; i--) {
+        const line = this.lyricsLines[i];
+        if (line.time <= t) {
+          const text = line.text || '';
+          if (!text) return '';
+          // Auto-clear stale line during long instrumental breaks or after final line
+          const isLastLine = i === this.lyricsLines.length - 1;
+          const maxHold = isLastLine ? 8 : 12;
+          if (t - line.time > maxHold) return '';
+          return text;
+        }
+      }
+      return '';
+    }
+
+    isNonSpeechCaption(text) {
+      const clean = String(text || '').trim();
+      if (!clean) return true;
+      return (
+        /^[♪♫\s]+$/.test(clean) ||
+        /^[\(\[（【](music|applause|laughter|cheering|singing|instrumental|ดนตรี|เสียงเพลง|เสียงปรบมือ|音楽|음악)[\)\]）】]$/i.test(clean)
+      );
     }
 
     getPlayerContainer() {
@@ -31,6 +492,7 @@
         document.querySelector('h1.ytd-watch-metadata yt-formatted-string') ||
         document.querySelector('h1.title');
       const title = (titleEl?.textContent || document.title || 'YouTube')
+        .replace(/^\(\d+\)\s*/, '')
         .replace(/\s*-\s*YouTube$/, '')
         .trim();
       return {
@@ -175,18 +637,70 @@
 
       if (!lines.length) return '';
 
-      // Show only the latest spoken line so previously spoken boxes disappear immediately
-      return lines[lines.length - 1].trim();
+      // If the latest line is a backing vocal / chorus tag like "(OH OH) ♪" or music note,
+      // keep the previous line as well so the lead vocal lyric isn't hidden.
+      const lastLine = lines[lines.length - 1].trim();
+      if (
+        lines.length >= 2 &&
+        (/^[\(\[（][^)\]）]+[\)\]）]\s*[♪♫]*$/.test(lastLine) || /^[♪♫\s]+$/.test(lastLine))
+      ) {
+        return `${lines[lines.length - 2].trim()}\n${lastLine}`;
+      }
+
+      // Show only the latest spoken line so previously spoken rolling boxes disappear immediately
+      return lastLine;
     }
 
     syncCaption() {
-      const text = this.readCurrentCaptionText();
+      const videoId = this.getCurrentVideoId();
+      if (this.lyricsVideoId && videoId !== this.lyricsVideoId) {
+        this.resetLyricsState();
+      }
+
+      const video = this.getVideo();
+      if (video && video !== this.seekBoundVideo) {
+        this.seekBoundVideo = video;
+        video.addEventListener('seeked', () => this.syncCaption());
+      }
+
+      const nativeText = this.readCurrentCaptionText();
+      const ccBtn = document.querySelector('.ytp-subtitles-button');
+      const ccTurnedOff = ccBtn && ccBtn.getAttribute('aria-pressed') === 'false';
+      if (ccTurnedOff && this.hasSeenNativeCaption) {
+        this.hasSeenNativeCaption = false;
+        this.emitLyricsState();
+      }
+
+      let text = '';
+      if (nativeText && !this.isNonSpeechCaption(nativeText)) {
+        if (!this.hasSeenNativeCaption) {
+          this.hasSeenNativeCaption = true;
+          this.usingLyrics = false;
+          this.emitLyricsState();
+        }
+        text = nativeText;
+      } else {
+        if (!this.hasSeenNativeCaption) {
+          this.maybeFetchLyrics();
+        }
+        if (this.lyricsLines.length && !this.hasSeenNativeCaption) {
+          this.usingLyrics = true;
+          text = this.readCurrentLyricText();
+        } else {
+          this.usingLyrics = false;
+        }
+      }
+
       if (text !== this.lastText) {
         this.lastText = text;
         if (this.onSubtitleCallback) {
           this.onSubtitleCallback(text);
         }
       }
+    }
+
+    setOnLyricsStateChange(cb) {
+      this.onLyricsStateCallback = cb;
     }
 
     startObserving(onSubtitleChange, onNavigate) {
@@ -228,19 +742,21 @@
         bootObserver.observe(document.documentElement, { childList: true, subtree: true });
       }
 
-      // Lightweight fallback poll for YouTube dynamic caption swaps & clears
+      // Lightweight fallback poll for YouTube dynamic caption swaps & crisp lyrics sync
       if (this.pollTimer) clearInterval(this.pollTimer);
       this.pollTimer = setInterval(() => {
         if (!this.observer || !this.getPlayerContainer()) {
           attachObserver();
         }
         this.syncCaption();
-      }, 150);
+      }, 80);
 
-      // Handle YouTube SPA navigation between videos
+      // Handle YouTube SPA navigation between videos (immediate reset before & after swap)
+      window.addEventListener('yt-navigate-start', () => {
+        this.resetLyricsState();
+      });
       window.addEventListener('yt-navigate-finish', () => {
-        this.lastText = '';
-        if (this.onSubtitleCallback) this.onSubtitleCallback('');
+        this.resetLyricsState();
         setTimeout(() => {
           attachObserver();
           if (this.onNavigateCallback) this.onNavigateCallback();

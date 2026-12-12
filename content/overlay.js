@@ -35,6 +35,9 @@
   let subWrapEl = null;
   let subTextEl = null;
   let cardEl = null;
+  let syncPillEl = null;
+  let syncPanelEl = null;
+  let syncPanelOpen = false;
   let attachedVideo = null;
 
   let currentSentence = '';
@@ -300,14 +303,26 @@
         box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
         opacity: 0;
         pointer-events: none;
-        transition: opacity 0.14s ease;
+        transition: opacity 0.18s ease 0.45s;
         white-space: nowrap;
       }
 
+      /* Invisible bridge so moving mouse from subtitle down to toolbar never breaks :hover */
+      .sm-toolbar::before {
+        content: '';
+        position: absolute;
+        left: -12px;
+        right: -12px;
+        top: -10px;
+        height: 12px;
+      }
+
       .sm-sub-wrap:hover .sm-toolbar,
+      .sm-toolbar:hover,
       .sm-sub-wrap.is-dragging .sm-toolbar {
         opacity: 1;
         pointer-events: auto;
+        transition: opacity 0.12s ease 0s;
       }
 
       .sm-drag-handle {
@@ -589,6 +604,206 @@
         background: rgba(24, 24, 30, 0.94);
         color: #6ee7b7;
       }
+
+      /* Floating persistent ♪ Sync pill (visible even during silent Intro / instrumental!) */
+      .sm-sync-pill {
+        position: absolute;
+        right: 16px;
+        bottom: 66px;
+        pointer-events: auto;
+        display: none;
+        align-items: center;
+        gap: 5px;
+        height: 28px;
+        padding: 0 10px;
+        border-radius: 999px;
+        background: rgba(17, 17, 20, 0.86);
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        color: #e4e4e7;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+        transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+        z-index: 5;
+      }
+
+      .sm-sync-pill.is-visible {
+        display: inline-flex;
+      }
+
+      .sm-sync-pill:hover,
+      .sm-sync-pill.is-open {
+        background: rgba(24, 24, 30, 0.96);
+        border-color: rgba(110, 231, 183, 0.55);
+        color: #6ee7b7;
+      }
+
+      .sm-sync-pill-off {
+        font-size: 10.5px;
+        color: #6ee7b7;
+        font-variant-numeric: tabular-nums;
+      }
+
+      /* Pinned Any-Second Lyrics Sync Panel (never vanishes on hover-out!) */
+      .sm-sync-panel {
+        position: absolute;
+        right: 16px;
+        bottom: 102px;
+        width: min(320px, 84vw);
+        max-height: 310px;
+        pointer-events: auto;
+        display: none;
+        flex-direction: column;
+        background: rgba(15, 15, 19, 0.96);
+        backdrop-filter: blur(18px) saturate(140%);
+        color: #fafafa;
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        border-radius: 13px;
+        box-shadow: 0 20px 44px rgba(0, 0, 0, 0.65);
+        overflow: hidden;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "Noto Sans Thai", sans-serif;
+        z-index: 6;
+      }
+
+      .sm-sync-panel.is-open {
+        display: flex;
+      }
+
+      .sm-sync-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 9px 11px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+
+      .sm-sync-title {
+        font-size: 12px;
+        font-weight: 600;
+        color: #f4f4f5;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+
+      .sm-sync-head-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+
+      .sm-sync-controls {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+        padding: 7px 10px;
+        background: rgba(255, 255, 255, 0.03);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      }
+
+      .sm-sync-btn {
+        appearance: none;
+        flex: 1;
+        height: 24px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.07);
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        color: #e4e4e7;
+        font-size: 11px;
+        font-weight: 600;
+        cursor: pointer;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .sm-sync-btn:hover {
+        background: rgba(255, 255, 255, 0.16);
+        color: #ffffff;
+      }
+
+      .sm-sync-off-badge {
+        min-width: 44px;
+        text-align: center;
+        font-size: 11px;
+        font-weight: 600;
+        color: #6ee7b7;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .sm-sync-tip {
+        padding: 5px 11px;
+        font-size: 10.5px;
+        color: #a1a1aa;
+        background: rgba(110, 231, 183, 0.06);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      }
+
+      .sm-sync-list {
+        flex: 1;
+        overflow-y: auto;
+        padding: 4px;
+        max-height: 195px;
+      }
+
+      .sm-sync-list::-webkit-scrollbar {
+        width: 5px;
+      }
+
+      .sm-sync-list::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.18);
+        border-radius: 99px;
+      }
+
+      .sm-sync-row {
+        appearance: none;
+        width: 100%;
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        text-align: left;
+        padding: 6px 8px;
+        border: none;
+        border-radius: 7px;
+        background: transparent;
+        color: #d4d4d8;
+        font-size: 12px;
+        line-height: 1.35;
+        cursor: pointer;
+      }
+
+      .sm-sync-row:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: #ffffff;
+      }
+
+      .sm-sync-row.is-active {
+        background: rgba(110, 231, 183, 0.16);
+        color: #6ee7b7;
+        font-weight: 600;
+      }
+
+      .sm-sync-time {
+        font-size: 10.5px;
+        color: #71717a;
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+        min-width: 34px;
+      }
+
+      .sm-sync-row.is-active .sm-sync-time {
+        color: #6ee7b7;
+      }
+
+      .sm-sync-text {
+        flex: 1;
+        min-width: 0;
+        word-break: break-word;
+      }
     `;
   }
 
@@ -791,10 +1006,101 @@
       applyBoxLayout();
     });
 
-    toolbarEl.append(dragHandle, btnSmaller, btnLarger, btnReset);
+    const lyricsSyncWrap = document.createElement('span');
+    lyricsSyncWrap.className = 'sm-lyrics-sync';
+    lyricsSyncWrap.style.cssText = 'display:none;align-items:center;gap:3px;margin-left:2px;padding-left:4px;border-left:1px solid rgba(255,255,255,0.18);';
+
+    const btnSyncBackFast = document.createElement('button');
+    btnSyncBackFast.type = 'button';
+    btnSyncBackFast.className = 'sm-mini-btn';
+    btnSyncBackFast.textContent = '-2s';
+    btnSyncBackFast.title = 'เลื่อนเนื้อเพลงช้าลง 2 วิ (สำหรับ MV ที่มีอินโทร)';
+
+    const btnSyncBack = document.createElement('button');
+    btnSyncBack.type = 'button';
+    btnSyncBack.className = 'sm-mini-btn';
+    btnSyncBack.textContent = '-0.5s';
+    btnSyncBack.title = 'เลื่อนเนื้อเพลงช้าลง 0.5 วิ';
+
+    const syncLabel = document.createElement('span');
+    syncLabel.style.cssText = 'font-size:10px;color:#cbd5e1;min-width:26px;text-align:center;font-variant-numeric:tabular-nums;';
+    syncLabel.textContent = '♪';
+
+    const btnSyncFwd = document.createElement('button');
+    btnSyncFwd.type = 'button';
+    btnSyncFwd.className = 'sm-mini-btn';
+    btnSyncFwd.textContent = '+0.5s';
+    btnSyncFwd.title = 'เลื่อนเนื้อเพลงเร็วขึ้น 0.5 วิ';
+
+    const btnSyncFwdFast = document.createElement('button');
+    btnSyncFwdFast.type = 'button';
+    btnSyncFwdFast.className = 'sm-mini-btn';
+    btnSyncFwdFast.textContent = '+2s';
+    btnSyncFwdFast.title = 'เลื่อนเนื้อเพลงเร็วขึ้น 2 วิ';
+
+    const updateSyncLabel = (offset) => {
+      syncLabel.textContent = offset === 0 ? '♪' : `${offset > 0 ? '+' : ''}${offset.toFixed(1)}s`;
+    };
+    btnSyncBackFast.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (typeof adapter.adjustLyricsOffset === 'function') {
+        updateSyncLabel(adapter.adjustLyricsOffset(-2));
+      }
+    });
+    btnSyncBack.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (typeof adapter.adjustLyricsOffset === 'function') {
+        updateSyncLabel(adapter.adjustLyricsOffset(-0.5));
+      }
+    });
+    btnSyncFwd.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (typeof adapter.adjustLyricsOffset === 'function') {
+        updateSyncLabel(adapter.adjustLyricsOffset(0.5));
+      }
+    });
+    btnSyncFwdFast.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (typeof adapter.adjustLyricsOffset === 'function') {
+        updateSyncLabel(adapter.adjustLyricsOffset(2));
+      }
+    });
+
+    const btnSyncStart = document.createElement('button');
+    btnSyncStart.type = 'button';
+    btnSyncStart.className = 'sm-mini-btn';
+    btnSyncStart.textContent = 'Sync';
+    btnSyncStart.title = 'เปิดแผง Sync เลือกบรรทัดที่กำลังร้องได้ทุกวินาที';
+    btnSyncStart.style.color = '#6ee7b7';
+    btnSyncStart.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleSyncPanel();
+    });
+
+    lyricsSyncWrap.append(btnSyncStart, btnSyncBackFast, btnSyncBack, syncLabel, btnSyncFwd, btnSyncFwdFast);
+    toolbarEl.append(dragHandle, btnSmaller, btnLarger, btnReset, lyricsSyncWrap);
+    subWrapEl._lyricsSyncWrap = lyricsSyncWrap;
+    subWrapEl._updateSyncLabel = updateSyncLabel;
     subWrapEl.append(subTextEl, toolbarEl);
     stageEl.append(cardEl, subWrapEl);
-    shadow.append(styleEl, stageEl);
+
+    // Persistent floating ♪ Sync pill + Pinned Any-Second Sync Panel
+    syncPillEl = document.createElement('button');
+    syncPillEl.type = 'button';
+    syncPillEl.className = 'sm-sync-pill notranslate';
+    syncPillEl.setAttribute('translate', 'no');
+    syncPillEl.title = 'เปิดแผง Sync เนื้อเพลง (ใช้ได้ทุกวินาที แม้ช่วง Intro)';
+    syncPillEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleSyncPanel();
+    });
+
+    syncPanelEl = document.createElement('div');
+    syncPanelEl.className = 'sm-sync-panel notranslate';
+    syncPanelEl.setAttribute('translate', 'no');
+    syncPanelEl.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+
+    shadow.append(styleEl, stageEl, syncPillEl, syncPanelEl);
     player.appendChild(hostEl);
 
     subWrapEl.addEventListener('pointerenter', () => {
@@ -833,7 +1139,7 @@
       e.stopPropagation();
     };
 
-    for (const el of [subWrapEl, cardEl]) {
+    for (const el of [subWrapEl, cardEl, syncPillEl, syncPanelEl]) {
       el.addEventListener('pointerdown', blockYouTubePointer);
       el.addEventListener('pointerup', blockYouTubePointer);
       el.addEventListener('mousedown', blockYouTubePointer);
@@ -844,7 +1150,207 @@
 
     applyBoxLayout();
     applyEnabledState();
+    refreshLyricsSyncUi();
     return true;
+  }
+
+  function formatSec(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${String(r).padStart(2, '0')}`;
+  }
+
+  function closeSyncPanel() {
+    syncPanelOpen = false;
+    if (syncPanelEl) syncPanelEl.classList.remove('is-open');
+    if (syncPillEl) syncPillEl.classList.remove('is-open');
+  }
+
+  function toggleSyncPanel() {
+    if (!adapter.hasLoadedLyrics || !adapter.hasLoadedLyrics()) {
+      closeSyncPanel();
+      return;
+    }
+    syncPanelOpen = !syncPanelOpen;
+    renderSyncPanel();
+  }
+
+  function renderSyncPanel() {
+    if (!syncPanelEl || !syncPillEl) return;
+    const hasLyrics = typeof adapter.hasLoadedLyrics === 'function' && adapter.hasLoadedLyrics();
+    if (!hasLyrics) {
+      closeSyncPanel();
+      syncPillEl.classList.remove('is-visible');
+      return;
+    }
+
+    const offset = typeof adapter.getLyricsOffset === 'function' ? adapter.getLyricsOffset() : 0;
+    const offText = offset === 0 ? '' : `${offset > 0 ? '+' : ''}${offset.toFixed(1)}s`;
+    syncPillEl.textContent = '';
+    syncPillEl.appendChild(document.createTextNode('♪ Sync'));
+    if (offText) {
+      const offSpan = document.createElement('span');
+      offSpan.className = 'sm-sync-pill-off';
+      offSpan.textContent = offText;
+      syncPillEl.appendChild(offSpan);
+    }
+    syncPillEl.classList.add('is-visible');
+    syncPillEl.classList.toggle('is-open', syncPanelOpen);
+
+    if (!syncPanelOpen) {
+      syncPanelEl.classList.remove('is-open');
+      return;
+    }
+
+    syncPanelEl.textContent = '';
+
+    const head = document.createElement('div');
+    head.className = 'sm-sync-head';
+
+    const title = document.createElement('div');
+    title.className = 'sm-sync-title';
+    title.textContent = (typeof adapter.getLyricsTrackLabel === 'function' && adapter.getLyricsTrackLabel()) || 'Lyrics Sync';
+
+    const headActions = document.createElement('div');
+    headActions.className = 'sm-sync-head-actions';
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'sm-mini-btn';
+    resetBtn.textContent = 'Reset';
+    resetBtn.title = 'รีเซ็ตค่า Sync กลับเป็นค่าเริ่มต้น';
+    resetBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (typeof adapter.resetLyricsOffset === 'function') {
+        adapter.resetLyricsOffset();
+      }
+      renderSyncPanel();
+    });
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'sm-mini-btn';
+    closeBtn.textContent = '✕';
+    closeBtn.title = 'ปิดแผง Sync';
+    closeBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeSyncPanel();
+    });
+
+    headActions.append(resetBtn, closeBtn);
+    head.append(title, headActions);
+
+    const controls = document.createElement('div');
+    controls.className = 'sm-sync-controls';
+    const makeNudge = (label, delta) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sm-sync-btn';
+      b.textContent = label;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof adapter.adjustLyricsOffset === 'function') {
+          adapter.adjustLyricsOffset(delta);
+        }
+        renderSyncPanel();
+      });
+      return b;
+    };
+    const offBadge = document.createElement('span');
+    offBadge.className = 'sm-sync-off-badge';
+    offBadge.textContent = offset === 0 ? '0.0s' : `${offset > 0 ? '+' : ''}${offset.toFixed(1)}s`;
+
+    controls.append(
+      makeNudge('-2s', -2),
+      makeNudge('-0.5s', -0.5),
+      offBadge,
+      makeNudge('+0.5s', 0.5),
+      makeNudge('+2s', 2)
+    );
+
+    const tip = document.createElement('div');
+    tip.className = 'sm-sync-tip';
+    tip.textContent = 'คลิกบรรทัดที่กำลังร้องอยู่ตอนนี้เพื่อซิงก์ทันที (ใช้ได้ทุกวินาที)';
+
+    const list = document.createElement('div');
+    list.className = 'sm-sync-list';
+
+    const lines = typeof adapter.getLyricsLines === 'function' ? adapter.getLyricsLines() : [];
+    const activeIdx = typeof adapter.getActiveLyricIndex === 'function' ? adapter.getActiveLyricIndex() : -1;
+    let activeRowEl = null;
+
+    for (const item of lines) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'sm-sync-row';
+      if (item.index === activeIdx) {
+        row.classList.add('is-active');
+        activeRowEl = row;
+      }
+
+      const tm = document.createElement('span');
+      tm.className = 'sm-sync-time';
+      tm.textContent = formatSec(item.time);
+
+      const tx = document.createElement('span');
+      tx.className = 'sm-sync-text';
+      tx.textContent = item.text;
+
+      row.append(tm, tx);
+      row.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof adapter.syncLyricsToLine === 'function') {
+          adapter.syncLyricsToLine(item.index);
+        }
+        renderSyncPanel();
+      });
+      list.appendChild(row);
+    }
+
+    syncPanelEl.append(head, controls, tip, list);
+    syncPanelEl.classList.add('is-open');
+
+    if (activeRowEl) {
+      requestAnimationFrame(() => {
+        activeRowEl.scrollIntoView({ block: 'center' });
+      });
+    }
+  }
+
+  function refreshLyricsSyncUi() {
+    if (!syncPillEl || !syncPanelEl) return;
+    const hasLyrics = typeof adapter.hasLoadedLyrics === 'function' && adapter.hasLoadedLyrics();
+    if (!hasLyrics) {
+      closeSyncPanel();
+      syncPillEl.classList.remove('is-visible');
+      return;
+    }
+    renderSyncPanel();
+  }
+
+  let wordSegmenter = null;
+  try {
+    if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+      wordSegmenter = new Intl.Segmenter(undefined, { granularity: 'word' });
+    }
+  } catch (_err) {
+    wordSegmenter = null;
+  }
+
+  function tokenizeSubtitleLine(line) {
+    if (!line) return [];
+    if (wordSegmenter) {
+      const out = [];
+      for (const seg of wordSegmenter.segment(line)) {
+        const text = seg.segment;
+        const isWord = Boolean(seg.isWordLike) && /[\p{L}]/u.test(text);
+        out.push({ text, isWord });
+      }
+      return out;
+    }
+    const parts = line.match(/[\p{L}]+(?:['’-][\p{L}]+)*|[^\p{L}]+/gu) || [line];
+    return parts.map((text) => ({ text, isWord: /[\p{L}]/u.test(text) }));
   }
 
   function closeCardImmediate() {
@@ -888,6 +1394,14 @@
 
     subWrapEl.classList.remove('is-empty');
 
+    if (subWrapEl._lyricsSyncWrap) {
+      const isLyrics = typeof adapter.hasActiveLyrics === 'function' && adapter.hasActiveLyrics();
+      subWrapEl._lyricsSyncWrap.style.display = isLyrics ? 'inline-flex' : 'none';
+      if (isLyrics && typeof adapter.getLyricsOffset === 'function' && subWrapEl._updateSyncLabel) {
+        subWrapEl._updateSyncLabel(adapter.getLyricsOffset());
+      }
+    }
+
     const lines = text.split('\n');
     const frag = document.createDocumentFragment();
 
@@ -898,9 +1412,9 @@
       const lineEl = document.createElement('span');
       lineEl.className = 'sm-line';
 
-      const tokens = line.match(/[A-Za-z]+(?:['’-][A-Za-z]+)*|[^A-Za-z]+/g) || [line];
-      for (const token of tokens) {
-        if (/^[A-Za-z]/.test(token)) {
+      const tokens = tokenizeSubtitleLine(line);
+      for (const { text: token, isWord } of tokens) {
+        if (isWord) {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'sm-word';
@@ -952,9 +1466,12 @@
     }
 
     subTextEl.appendChild(frag);
+    if (syncPanelOpen) {
+      renderSyncPanel();
+    }
   }
 
-  function speakFallback(word, onEnd) {
+  function speakFallback(word, onEnd, lang = 'en') {
     if (!('speechSynthesis' in window)) {
       if (onEnd) onEnd();
       return;
@@ -963,12 +1480,14 @@
       window.speechSynthesis.cancel();
       window.speechSynthesis.resume();
       const utter = new SpeechSynthesisUtterance(word);
-      utter.lang = 'en-US';
+      const targetPrefix = lang && lang !== 'auto' ? lang : 'en';
+      utter.lang = targetPrefix === 'en' ? 'en-US' : targetPrefix;
       utter.rate = 0.95;
       const voices = window.speechSynthesis.getVoices();
-      const enVoice =
-        voices.find((v) => v.lang === 'en-US') || voices.find((v) => v.lang.startsWith('en'));
-      if (enVoice) utter.voice = enVoice;
+      const matchedVoice =
+        voices.find((v) => v.lang.toLowerCase() === utter.lang.toLowerCase()) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix.toLowerCase()));
+      if (matchedVoice) utter.voice = matchedVoice;
       utter.onend = () => {
         if (onEnd) onEnd();
       };
@@ -981,8 +1500,8 @@
     }
   }
 
-  async function playPronunciation(word, audioUrl, btnEl) {
-    const cacheKey = word.toLowerCase();
+  async function playPronunciation(word, audioUrl, btnEl, lang = 'en') {
+    const cacheKey = `${lang || 'en'}::${word.toLowerCase()}`;
     const stopAnim = () => {
       if (btnEl) btnEl.classList.remove('is-playing');
     };
@@ -991,7 +1510,7 @@
     try {
       let dataUrl = audioCache.get(cacheKey);
       if (!dataUrl) {
-        const res = await sendMessage({ type: 'FETCH_AUDIO', word, audioUrl });
+        const res = await sendMessage({ type: 'FETCH_AUDIO', word, audioUrl, lang });
         if (res.ok && res.data?.dataUrl) {
           dataUrl = res.data.dataUrl;
           audioCache.set(cacheKey, dataUrl);
@@ -1002,7 +1521,7 @@
         const audio = new Audio(dataUrl);
         audio.volume = 1.0;
         audio.onended = stopAnim;
-        audio.onerror = () => speakFallback(word, stopAnim);
+        audio.onerror = () => speakFallback(word, stopAnim, lang);
         await audio.play();
         return;
       }
@@ -1010,7 +1529,7 @@
       // Fallback to Web Speech API
     }
 
-    speakFallback(word, stopAnim);
+    speakFallback(word, stopAnim, lang);
   }
 
   function renderCardLoading(word) {
@@ -1103,7 +1622,7 @@
     audioBtn.appendChild(speakerIcon());
     audioBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      playPronunciation(data.word, data.audioUrl, audioBtn);
+      playPronunciation(data.word, data.audioUrl, audioBtn, data.detectedLang || 'en');
     });
 
     top.append(wordGroup, audioBtn);
@@ -1352,6 +1871,8 @@
           allPartsOfSpeech: data.allPartsOfSpeech || [],
           thaiTranslation: data.thaiTranslation,
           englishDefinition: data.englishDefinition,
+          detectedLang: data.detectedLang || '',
+          germanArticle: data.germanArticle || '',
           sentence: currentSentence,
           sentenceTranslation: activeSentenceTranslation,
           imageMode,
@@ -1416,14 +1937,19 @@
   );
 
   window.addEventListener('keydown', (e) => {
-    if (!settings.enabled || !cardEl || !cardEl.classList.contains('is-open')) return;
+    if (!settings.enabled) return;
     if (e.key === 'Escape') {
-      pointerInSub = false;
-      pointerInCard = false;
-      closeCardImmediate();
-      if (pausedByHover) {
-        pausedByHover = false;
-        adapter.play();
+      if (syncPanelOpen) {
+        closeSyncPanel();
+      }
+      if (cardEl && cardEl.classList.contains('is-open')) {
+        pointerInSub = false;
+        pointerInCard = false;
+        closeCardImmediate();
+        if (pausedByHover) {
+          pausedByHover = false;
+          adapter.play();
+        }
       }
     }
   });
@@ -1437,12 +1963,21 @@
     applyBoxLayout();
     applyEnabledState();
 
+    if (typeof adapter.setOnLyricsStateChange === 'function') {
+      adapter.setOnLyricsStateChange(() => {
+        ensureMounted();
+        refreshLyricsSyncUi();
+      });
+    }
+
     adapter.startObserving(
       (text) => renderSubtitle(text),
       () => {
+        closeSyncPanel();
         ensureMounted();
         applyBoxLayout();
         applyEnabledState();
+        refreshLyricsSyncUi();
       }
     );
 

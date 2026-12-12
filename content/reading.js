@@ -117,28 +117,53 @@
     window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
   }
 
-  function pickSoftFemaleVoice() {
+  function pickVoiceForLang(lang = 'en') {
     const voices = loadVoices();
     if (!voices.length) return null;
-    const preferred = ['ava', 'allison', 'samantha', 'victoria', 'karen', 'moira', 'google uk english female', 'google us english'];
-    const enVoices = voices.filter((v) => /^en[-_]/i.test(v.lang));
-    const pool = enVoices.length ? enVoices : voices;
-    for (const name of preferred) {
-      const m = pool.find((v) => v.name.toLowerCase().includes(name));
-      if (m) return m;
+    const prefix = String(lang || 'en').toLowerCase().split(/[-_]/)[0];
+    if (prefix === 'en') {
+      const preferred = ['ava', 'allison', 'samantha', 'victoria', 'karen', 'moira', 'google uk english female', 'google us english'];
+      const enVoices = voices.filter((v) => /^en[-_]/i.test(v.lang));
+      const pool = enVoices.length ? enVoices : voices;
+      for (const name of preferred) {
+        const m = pool.find((v) => v.name.toLowerCase().includes(name));
+        if (m) return m;
+      }
+      return pool[0];
     }
-    return pool[0];
+    return (
+      voices.find((v) => v.lang.toLowerCase().startsWith(`${prefix}-`)) ||
+      voices.find((v) => v.lang.toLowerCase() === prefix) ||
+      null
+    );
   }
 
-  async function playAudio(audioUrl, text) {
+  async function playAudio(audioUrl, text, lang = 'en') {
+    const targetLang = lang && lang !== 'auto' ? lang : 'en';
     if (text) {
+      if (targetLang === 'en') {
+        try {
+          const res = await chrome.runtime.sendMessage({
+            type: 'SYNTHESIZE_TTS',
+            payload: { text }
+          });
+          if (res?.ok && res.data?.audioUrl) {
+            await new Audio(res.data.audioUrl).play();
+            return;
+          }
+        } catch {
+          // Fallback
+        }
+      }
       try {
         const res = await chrome.runtime.sendMessage({
-          type: 'SYNTHESIZE_TTS',
-          payload: { text }
+          type: 'FETCH_AUDIO',
+          word: text,
+          audioUrl: audioUrl || '',
+          lang: targetLang
         });
-        if (res?.ok && res.data?.audioUrl) {
-          await new Audio(res.data.audioUrl).play();
+        if (res?.ok && res.data?.dataUrl) {
+          await new Audio(res.data.dataUrl).play();
           return;
         }
       } catch {
@@ -148,11 +173,10 @@
         try {
           window.speechSynthesis.cancel();
           const u = new SpeechSynthesisUtterance(text);
-          u.lang = 'en-US';
-          const v = pickSoftFemaleVoice();
+          u.lang = targetLang === 'en' ? 'en-US' : targetLang === 'de' ? 'de-DE' : targetLang;
+          const v = pickVoiceForLang(targetLang);
           if (v) u.voice = v;
-          u.rate = 0.88;
-          u.pitch = 0.96;
+          u.rate = 0.9;
           window.speechSynthesis.speak(u);
           return;
         } catch {
@@ -341,7 +365,7 @@
 
     cardEl.querySelector('[data-action="audio"]')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      playAudio(data.audioUrl, data.text);
+      playAudio(data.audioUrl, data.text, data.detectedLang || 'en');
     });
 
     cardEl.querySelector('[data-action="toggle-lang"]')?.addEventListener('click', (e) => {

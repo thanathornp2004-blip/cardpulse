@@ -16,9 +16,11 @@
     "https://api.dictionaryapi.dev/*",
     "https://api.openverse.org/*",
     "https://en.wikipedia.org/*",
+    "https://en.wiktionary.org/*",
     "https://commons.wikimedia.org/*",
     "https://upload.wikimedia.org/*",
-    "https://thumb.wikimedia.org/*"
+    "https://thumb.wikimedia.org/*",
+    "https://lrclib.net/*"
   ],
   "icons": {
     "16": "icons/icon-16.png",

@@ -123,12 +123,18 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function isAsciiEnglishWord(word) {
+  return /^[a-zA-Z]+(?:['’-][a-zA-Z]+)*$/.test(String(word || '').trim());
+}
+
 function highlightWordInSentence(sentence, word) {
   if (!sentence) return '';
   const safeSentence = escapeHtml(sentence);
   if (!word) return safeSentence;
-  const escapedWord = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const regex = new RegExp(`\\b(${escapedWord})\\b`, 'gi');
+  const escapedWord = escapeHtml(word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const regex = isAsciiEnglishWord(word)
+    ? new RegExp(`\\b(${escapedWord})\\b`, 'gi')
+    : new RegExp(`(${escapedWord})`, 'gi');
   return safeSentence.replace(
     regex,
     '<b style="color:#f59e0b;text-decoration:underline;">$1</b>'
@@ -247,7 +253,7 @@ function renderPosBadgesHtml(posList) {
 
 function buildSubjectVerbAgreementHtml(word, posList) {
   const clean = String(word || '').toLowerCase().trim();
-  if (!clean) return '';
+  if (!clean || !isAsciiEnglishWord(clean)) return '';
 
   const primary = posList[0] || '';
   const hasVerb = posList.includes('verb');
@@ -312,6 +318,25 @@ function buildSubjectVerbAgreementHtml(word, posList) {
   `.trim();
 }
 
+function buildGermanGrammarHtml(payload) {
+  if (!payload || payload.detectedLang !== 'de') return '';
+  const article = String(payload.germanArticle || '').toLowerCase().trim();
+  if (!['der', 'die', 'das'].includes(article)) return '';
+
+  const palette = {
+    der: { bg: 'rgba(56,189,248,0.16)', border: '#38bdf8', label: 'Maskulin (เพศชาย)' },
+    die: { bg: 'rgba(244,114,182,0.16)', border: '#f472b6', label: 'Feminin (เพศหญิง)' },
+    das: { bg: 'rgba(74,222,128,0.16)', border: '#4ade80', label: 'Neutrum (เพศกลาง)' }
+  }[article];
+
+  return `
+    <div style="margin-top:10px;padding:9px 11px;border-radius:8px;background:${palette.bg};border-left:3px solid ${palette.border};text-align:left;font-size:0.88em;line-height:1.5;">
+      <div style="font-weight:700;color:${palette.border};margin-bottom:2px;">Deutsch Artikel · ${escapeHtml(palette.label)}</div>
+      <div><b>${escapeHtml(article)}</b> ${escapeHtml(payload.word || '')}</div>
+    </div>
+  `.trim();
+}
+
 function buildCardFieldsAndTags(payload, settings, imageHtml = '') {
   const word = payload.word || '';
   const phonetic = payload.phonetic
@@ -319,7 +344,10 @@ function buildCardFieldsAndTags(payload, settings, imageHtml = '') {
     : '';
   const posList = normalizePosList(payload.partOfSpeech, payload.allPartsOfSpeech, word);
   const posBadgesHtml = renderPosBadgesHtml(posList);
-  const svaHtml = buildSubjectVerbAgreementHtml(word, posList);
+  const grammarHtml =
+    payload.detectedLang === 'de'
+      ? buildGermanGrammarHtml(payload)
+      : buildSubjectVerbAgreementHtml(word, posList);
 
   const sentenceHtml = payload.sentence
     ? `<div style="margin-top:10px;font-size:1.05em;line-height:1.5;">${highlightWordInSentence(payload.sentence, word)}</div>`
@@ -349,7 +377,7 @@ function buildCardFieldsAndTags(payload, settings, imageHtml = '') {
     ? `<div style="margin-top:12px;font-size:0.8em;color:#64748b;"><a href="${escapeHtml(payload.videoUrl)}">${escapeHtml(payload.videoTitle || 'Video Source')}</a></div>`
     : '';
 
-  const backHtml = [thaiHtml, posBadgesHtml, sentenceThaiHtml, engDefHtml, svaHtml, sourceHtml]
+  const backHtml = [thaiHtml, posBadgesHtml, sentenceThaiHtml, engDefHtml, grammarHtml, sourceHtml]
     .filter(Boolean)
     .join('');
 
@@ -361,6 +389,9 @@ function buildCardFieldsAndTags(payload, settings, imageHtml = '') {
       : [...settings.tags];
   if (posList.length && !baseTags.includes(`pos:${posList[0]}`)) {
     baseTags.push(`pos:${posList[0]}`);
+  }
+  if (payload.detectedLang && payload.detectedLang !== 'auto' && !baseTags.includes(`lang:${payload.detectedLang}`)) {
+    baseTags.push(`lang:${payload.detectedLang}`);
   }
 
   return { frontHtml, backHtml, tags: baseTags };
@@ -555,12 +586,13 @@ async function exportAnkiQueueTsv() {
 }
 
 // ---------------------------------------------------------------------------
-// Translation & Dictionary Helpers
+// Translation & Dictionary Helpers (Multi-Language: EN, JA, KO, ZH, TH, etc.)
 // ---------------------------------------------------------------------------
-async function translateMyMemory(text, targetLang = 'th') {
+async function translateMyMemory(text, targetLang = 'th', sourceLang = 'autodetect') {
+  const langpair = `${sourceLang || 'autodetect'}|${targetLang}`;
   const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
     text
-  )}&langpair=en|${encodeURIComponent(targetLang)}`;
+  )}&langpair=${encodeURIComponent(langpair)}`;
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`MyMemory HTTP ${response.status}`);
@@ -570,30 +602,104 @@ async function translateMyMemory(text, targetLang = 'th') {
   return translated.trim();
 }
 
-async function translateGoogle(text, targetLang = 'th') {
+async function translateGoogleRich(text, targetLang = 'th', sourceLang = 'auto') {
+  const clean = String(text || '').trim();
+  if (!clean) {
+    return { translation: '', detectedLang: 'en', romanization: '', partOfSpeech: '', allPartsOfSpeech: [], altMeanings: [] };
+  }
+
+  const sl = sourceLang || 'auto';
   try {
-    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=${encodeURIComponent(
-      targetLang
-    )}&dt=t&q=${encodeURIComponent(text)}`;
+    const url =
+      `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(targetLang)}` +
+      `&dt=t&dt=bd&dt=rm&q=${encodeURIComponent(clean)}`;
 
     const response = await fetch(url);
     if (response.ok) {
       const data = await response.json();
-      if (Array.isArray(data) && Array.isArray(data[0])) {
-        const result = data[0]
-          .map((part) => (Array.isArray(part) ? part[0] : ''))
-          .join('')
-          .trim();
-        if (result && result.toLowerCase() !== text.trim().toLowerCase()) {
-          return result;
+      let translation = '';
+      let romanization = '';
+      if (Array.isArray(data?.[0])) {
+        const transParts = [];
+        const romParts = [];
+        for (const part of data[0]) {
+          if (Array.isArray(part)) {
+            if (typeof part[0] === 'string' && part[0]) transParts.push(part[0]);
+            // part[3] is source transliteration/romanization (e.g. romaji, pinyin, Korean rom.)
+            if (typeof part[3] === 'string' && part[3]) romParts.push(part[3]);
+          }
         }
+        translation = transParts.join('').trim();
+        romanization = romParts.join(' ').trim();
+      }
+
+      const detectedLang = typeof data?.[2] === 'string' && data[2] ? data[2] : 'en';
+
+      // Extract dictionary parts of speech & top alternate meanings from dt=bd
+      const posList = [];
+      const altMeanings = [];
+      if (Array.isArray(data?.[1])) {
+        for (const entry of data[1]) {
+          if (Array.isArray(entry)) {
+            if (typeof entry[0] === 'string' && entry[0]) {
+              posList.push(entry[0].toLowerCase().trim());
+            }
+            if (Array.isArray(entry[1])) {
+              for (const m of entry[1].slice(0, 3)) {
+                if (typeof m === 'string' && m && !altMeanings.includes(m) && altMeanings.length < 5) {
+                  altMeanings.push(m);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // If primary translation is empty or identical to source when altMeanings exist, prefer altMeanings[0]
+      if ((!translation || translation.toLowerCase() === clean.toLowerCase()) && altMeanings.length) {
+        translation = altMeanings[0];
+      }
+
+      if (translation) {
+        return {
+          translation,
+          detectedLang,
+          romanization: romanization && romanization.toLowerCase() !== clean.toLowerCase() ? romanization : '',
+          partOfSpeech: posList[0] || '',
+          allPartsOfSpeech: posList,
+          altMeanings
+        };
       }
     }
   } catch (_err) {
     // Fall through to MyMemory fallback
   }
 
-  return translateMyMemory(text, targetLang);
+  try {
+    const fallback = await translateMyMemory(clean, targetLang, 'autodetect');
+    return {
+      translation: fallback,
+      detectedLang: isAsciiEnglishWord(clean) ? 'en' : 'auto',
+      romanization: '',
+      partOfSpeech: '',
+      allPartsOfSpeech: [],
+      altMeanings: []
+    };
+  } catch (_err) {
+    return {
+      translation: '',
+      detectedLang: 'en',
+      romanization: '',
+      partOfSpeech: '',
+      allPartsOfSpeech: [],
+      altMeanings: []
+    };
+  }
+}
+
+async function translateGoogle(text, targetLang = 'th') {
+  const rich = await translateGoogleRich(text, targetLang);
+  return rich.translation || '';
 }
 
 async function lookupEnglishDict(word) {
@@ -646,25 +752,169 @@ async function lookupEnglishDict(word) {
   };
 }
 
+function stripHtmlTags(html) {
+  return String(html || '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function hasGermanChars(word) {
+  return /[äöüßÄÖÜ]/.test(String(word || ''));
+}
+
+async function lookupGermanWiktionary(word) {
+  const clean = String(word || '').trim();
+  if (!clean || clean.length > 45 || /\s/.test(clean)) return null;
+
+  // German nouns are capitalized; try exact form first, then capitalized, then lowercase
+  const cap = clean.charAt(0).toUpperCase() + clean.slice(1);
+  const low = clean.toLowerCase();
+  const candidates = Array.from(new Set([clean, cap, low]));
+
+  for (const term of candidates) {
+    try {
+      const [defRes, wikiRes] = await Promise.allSettled([
+        fetch(`https://en.wiktionary.org/api/rest_v1/page/definition/${encodeURIComponent(term)}`),
+        fetch(
+          `https://en.wiktionary.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=${encodeURIComponent(term)}&format=json&origin=*`
+        )
+      ]);
+
+      let partOfSpeech = '';
+      let englishDefinition = '';
+      const posSet = new Set();
+      let germanArticle = '';
+
+      if (defRes.status === 'fulfilled' && defRes.value.ok) {
+        const data = await defRes.value.json();
+        const deEntries = Array.isArray(data?.de) ? data.de : [];
+        if (deEntries.length) {
+          for (const entry of deEntries) {
+            const pos = String(entry.partOfSpeech || '').toLowerCase().trim();
+            if (pos) {
+              posSet.add(pos);
+              if (!partOfSpeech) partOfSpeech = pos;
+            }
+            if (!englishDefinition && Array.isArray(entry.definitions)) {
+              for (const d of entry.definitions) {
+                const txt = stripHtmlTags(d.definition);
+                if (txt && txt.length >= 2) {
+                  englishDefinition = txt;
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Extract exact German grammatical gender (der/die/das) from {{de-noun|m/f/n...}}
+      if (wikiRes.status === 'fulfilled' && wikiRes.value.ok) {
+        const wData = await wikiRes.value.json();
+        const pages = Object.values(wData?.query?.pages || {});
+        const wikitext = pages[0]?.revisions?.[0]?.slots?.main?.['*'] || '';
+        const deNounMatch = wikitext.match(/\{\{de-noun\|([^}|]+)/);
+        if (deNounMatch) {
+          const g = deNounMatch[1].trim().toLowerCase();
+          if (g.startsWith('m')) germanArticle = 'der';
+          else if (g.startsWith('f')) germanArticle = 'die';
+          else if (g.startsWith('n')) germanArticle = 'das';
+        }
+      }
+
+      if (partOfSpeech || englishDefinition || germanArticle) {
+        return {
+          germanArticle,
+          partOfSpeech,
+          allPartsOfSpeech: Array.from(posSet),
+          englishDefinition
+        };
+      }
+    } catch (_err) {
+      // Try next form
+    }
+  }
+  return null;
+}
+
 async function lookupWord(word) {
   const settings = await getSettings();
   const targetLang = settings.targetLang || 'th';
+  const isEnglish = isAsciiEnglishWord(word);
+  const maybeGerman = hasGermanChars(word);
+  const initialSourceLang = maybeGerman ? 'de' : 'auto';
 
-  const [thaiResult, dictResult] = await Promise.allSettled([
-    translateGoogle(word, targetLang),
-    lookupEnglishDict(word)
+  const [richResult, dictResult, deInitialResult] = await Promise.allSettled([
+    translateGoogleRich(word, targetLang, initialSourceLang),
+    isEnglish && !maybeGerman ? lookupEnglishDict(word) : Promise.resolve(null),
+    maybeGerman ? lookupGermanWiktionary(word) : Promise.resolve(null)
   ]);
 
-  const thaiTranslation = thaiResult.status === 'fulfilled' ? thaiResult.value : '';
-  const dict = dictResult.status === 'fulfilled' && dictResult.value ? dictResult.value : {};
-  const allPartsOfSpeech = normalizePosList(dict.partOfSpeech, dict.allPartsOfSpeech, word);
+  let rich =
+    richResult.status === 'fulfilled' && richResult.value
+      ? richResult.value
+      : { translation: '', detectedLang: maybeGerman ? 'de' : isEnglish ? 'en' : 'auto', romanization: '', partOfSpeech: '', allPartsOfSpeech: [], altMeanings: [] };
+
+  const enDict = dictResult.status === 'fulfilled' ? dictResult.value : null;
+  let deDict = deInitialResult.status === 'fulfilled' ? deInitialResult.value : null;
+
+  // If Google detected 'de' OR if English dict missed a word (e.g. German noun "Haus" mis-detected as 'en'),
+  // check German Wiktionary and re-translate with explicit sl=de for accurate Thai meaning!
+  if (!deDict && (rich.detectedLang === 'de' || (isEnglish && !enDict))) {
+    deDict = await lookupGermanWiktionary(word);
+    if (deDict && rich.detectedLang !== 'de') {
+      const deRich = await translateGoogleRich(word, targetLang, 'de');
+      if (deRich.translation) {
+        rich = { ...deRich, detectedLang: 'de' };
+      }
+    }
+  }
+
+  const isGerman = maybeGerman || rich.detectedLang === 'de' || Boolean(deDict && !enDict);
+  const dict = isGerman && deDict ? deDict : (enDict || deDict || {});
+
+  const combinedPos = [
+    ...(Array.isArray(dict.allPartsOfSpeech) ? dict.allPartsOfSpeech : []),
+    ...(Array.isArray(rich.allPartsOfSpeech) ? rich.allPartsOfSpeech : [])
+  ];
+  const allPartsOfSpeech = normalizePosList(
+    dict.partOfSpeech || rich.partOfSpeech,
+    combinedPos,
+    isEnglish && !isGerman ? word : ''
+  );
+
+  // Format primary translation + up to 2 distinct alternate meanings for clarity
+  let thaiTranslation = rich.translation || '';
+  if (rich.altMeanings && rich.altMeanings.length > 1) {
+    const extras = rich.altMeanings
+      .filter((m) => m.toLowerCase() !== thaiTranslation.toLowerCase())
+      .slice(0, 2);
+    if (extras.length && thaiTranslation.length < 28) {
+      thaiTranslation = `${thaiTranslation} (${extras.join(', ')})`;
+    }
+  }
+
+  const germanArticle = deDict?.germanArticle || '';
+  const phoneticParts = [];
+  if (germanArticle) phoneticParts.push(`${germanArticle} ${word}`);
+  if (dict.phonetic) phoneticParts.push(dict.phonetic);
+  else if (rich.romanization && !isGerman) phoneticParts.push(rich.romanization);
 
   return {
     word,
     thaiTranslation: thaiTranslation || '(ไม่พบคำแปล)',
-    phonetic: dict.phonetic || '',
+    phonetic: phoneticParts.join(' · '),
     audioUrl: dict.audioUrl || '',
-    partOfSpeech: dict.partOfSpeech || allPartsOfSpeech[0] || '',
+    detectedLang: isGerman ? 'de' : (rich.detectedLang || (isEnglish ? 'en' : 'auto')),
+    germanArticle,
+    partOfSpeech: dict.partOfSpeech || rich.partOfSpeech || allPartsOfSpeech[0] || '',
     allPartsOfSpeech,
     englishDefinition: dict.englishDefinition || ''
   };
@@ -775,14 +1025,15 @@ async function fetchImageAsBase64(imageUrl) {
   }
 }
 
-async function fetchAudioDataUrl(word, audioUrl) {
+async function fetchAudioDataUrl(word, audioUrl, lang = 'en') {
   const candidates = [];
   if (audioUrl) {
     const normalized = audioUrl.startsWith('//') ? `https:${audioUrl}` : audioUrl;
     candidates.push(normalized);
   }
+  const ttsLang = lang && lang !== 'auto' ? lang : (isAsciiEnglishWord(word) ? 'en' : 'en');
   candidates.push(
-    `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=en&q=${encodeURIComponent(word)}`
+    `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(ttsLang)}&q=${encodeURIComponent(word)}`
   );
 
   for (const url of candidates) {
@@ -802,6 +1053,319 @@ async function fetchAudioDataUrl(word, audioUrl) {
 
 // ---------------------------------------------------------------------------
 // Message Router
+// ---------------------------------------------------------------------------
+// Auto Synced Lyrics (LRCLIB — free, zero API key) for all languages & music videos without CC
+// ---------------------------------------------------------------------------
+const lyricsCache = new Map();
+const LYRICS_CACHE_MAX = 80;
+
+const NOISE_WORDS_RE =
+  /\b(official\s*(music\s*)?video|official\s*lyric\s*video|official\s*audio|official\s*mv|official\s*m\/v|offizielles\s*(musik)?video|musikvideo|songtext|akustik|lyric\s*video|color\s*coded\s*lyrics?|lyrics?|m\/v|mv|4k|hd|hq|uhd|visualizer|audio\s*only|full\s*ver\.?|short\s*ver\.?|legendado|traducida|sub\s*español|sub\s*thai|eng\s*sub|rom\/han\/eng|han\/rom\/eng|kan\/rom\/eng|cc)\b/gi;
+const CJK_NOISE_RE = /(ซับไทย|แปลไทย|เนื้อเพลง|พร้อมคำแปล|歌詞|中文字幕|官方MV|完整版|가사|뮤직비디오)/gi;
+
+function stripNoiseTags(str) {
+  return String(str || '')
+    .replace(/^\(\d+\)\s*/, '')
+    // Remove bracketed noise tags (half-width & full-width)
+    .replace(/[\[\(（［【][^\]\)）］】]*(official|video|audio|lyric|lyrics|mv|m\/v|hd|4k|hq|live|visualizer|legendado|traducida|sub|แปลไทย|ซับไทย|karaoke|cover|remix|acoustic|sped\s*up|slowed|reverb|clean|explicit|version|ver\.|edit|prod\.|feat\.|ft\.|color\s*coded|가사|歌詞|中文字幕|官方|完整版)[^\]\)）］】]*[\]\)）］】]/gi, ' ')
+    .replace(/\(([^)]{1,24})\)/g, (m, inner) => (/\d{4}/.test(inner) ? ' ' : m))
+    .replace(NOISE_WORDS_RE, ' ')
+    .replace(CJK_NOISE_RE, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanChannelArtist(channelName) {
+  return String(channelName || '')
+    .replace(/\s*-\s*Topic$/i, '')
+    .replace(/\b(official|vevo|music|records|entertainment|channel|tv)\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanMusicTitle(rawTitle, channelName = '') {
+  const pre = stripNoiseTags(rawTitle);
+  const channelArtist = cleanChannelArtist(channelName);
+
+  // 1. Check for quoted/CJK-bracketed track title: e.g. YOASOBI「アイドル」, Jay Chou【告白氣球 Love Confession】, NewJeans 'Hype Boy'
+  const quotedMatch = pre.match(/^(.*?)\s*[「『【"'‘“]([^」』】"'’”]{1,80})[」』】"'’”](.*)$/);
+  if (quotedMatch) {
+    const before = quotedMatch[1].replace(/[-–—_|/]+$/g, '').trim();
+    const inside = quotedMatch[2].trim();
+    const after = quotedMatch[3].replace(/^[-–—_|/]+/g, '').trim();
+    const artist = before || after || channelArtist;
+    return {
+      full: `${artist} ${inside}`.replace(/\s+/g, ' ').trim(),
+      artist,
+      track: inside
+    };
+  }
+
+  // Normalize separators & strip ft./feat./+ collaborators for main split
+  const normalized = pre
+    .replace(/\s+[|•·]\s+/g, ' - ')
+    .replace(/\s+_\s+/g, ' - ')
+    .replace(/\s+\/\s+/g, ' - ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const dashMatch = normalized.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (dashMatch) {
+    const artist = dashMatch[1].trim();
+    const track = dashMatch[2].replace(/[.!?]+$/g, '').trim();
+    return {
+      full: `${artist} ${track}`.replace(/\s+/g, ' ').trim(),
+      artist,
+      track
+    };
+  }
+
+  const plain = normalized.replace(/[.!?]+$/g, '').trim();
+  return {
+    full: channelArtist && !plain.toLowerCase().includes(channelArtist.toLowerCase())
+      ? `${channelArtist} ${plain}`.trim()
+      : plain,
+    artist: channelArtist,
+    track: plain
+  };
+}
+
+function buildSearchAttempts(rawTitle, channelName = '') {
+  const parsed = cleanMusicTitle(rawTitle, channelName);
+  const attempts = [];
+  const seen = new Set();
+
+  const addStructured = (track, artist) => {
+    const t = String(track || '').trim();
+    const a = String(artist || '').trim();
+    if (!t || t.length < 1) return;
+    const key = `S:${a.toLowerCase()}|${t.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    attempts.push({ type: 'structured', track: t, artist: a });
+  };
+
+  const addQuery = (q) => {
+    const s = String(q || '').replace(/\s+/g, ' ').trim();
+    if (!s || s.length < 2) return;
+    const key = `Q:${s.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    attempts.push({ type: 'q', q: s });
+  };
+
+  // Strip collaborator suffixes like "+ Zara Larsson", "ft. X", "feat. X", "x Y"
+  const stripCollab = (s) =>
+    String(s || '')
+      .replace(/\s*(?:\+|&|\bft\.?|\bfeat\.?|\bx\b|\bwith\b)\s+.+$/i, '')
+      .trim();
+
+  // Extract parenthetical alternate name e.g. "Blueming(블루밍)" -> ["Blueming", "블루밍"]
+  const splitBilingual = (s) => {
+    const out = [];
+    const str = String(s || '').trim();
+    if (!str) return out;
+    const m = str.match(/^(.+?)\s*[\(（]([^\)）]+)[\)）]\s*$/);
+    if (m) {
+      out.push(m[1].trim(), m[2].trim());
+    } else {
+      // Also split CJK + Latin in same string, e.g. "告白氣球 Love Confession" or "米津玄師 Kenshi Yonezu"
+      const cjk = str.replace(/[A-Za-z0-9\s'".,!?&+-]+/g, ' ').replace(/\s+/g, ' ').trim();
+      const latin = str.replace(/[^\x00-\x7F]+/g, ' ').replace(/\s+/g, ' ').trim();
+      out.push(str);
+      if (cjk && latin) {
+        if (cjk.length >= 2) out.push(cjk);
+        if (latin.length >= 2) out.push(latin);
+      }
+    }
+    return out.filter(Boolean);
+  };
+
+  const artistVariants = splitBilingual(stripCollab(parsed.artist));
+  const trackVariants = splitBilingual(stripCollab(parsed.track));
+  const rawTrack = parsed.track;
+  const rawArtist = parsed.artist;
+
+  // 1. Structured search: artist + track (cleaned of collaborators)
+  if (artistVariants.length && trackVariants.length) {
+    addStructured(trackVariants[0], artistVariants[0]);
+    if (trackVariants[1]) addStructured(trackVariants[1], artistVariants[0]);
+    if (artistVariants[1]) addStructured(trackVariants[0], artistVariants[1]);
+  }
+  if (rawArtist && rawTrack) {
+    addStructured(rawTrack, rawArtist);
+  }
+
+  // 2. General q search: artist + track
+  if (artistVariants[0] && trackVariants[0]) {
+    addQuery(`${artistVariants[0]} ${trackVariants[0]}`);
+  }
+  addQuery(parsed.full);
+
+  // 3. Reversed "Track - Artist" (some Asian/YouTube uploads put Song - Artist)
+  if (artistVariants[0] && trackVariants[0]) {
+    addStructured(artistVariants[0], trackVariants[0]);
+  }
+
+  // 4. Track-only fallback (for covers, bilingual titles, or channel mismatch)
+  for (const tv of trackVariants) {
+    if (tv.length >= 2) addQuery(tv);
+  }
+
+  return { parsed, attempts: attempts.slice(0, 7) };
+}
+
+function parseLrc(lrcText) {
+  if (!lrcText) return [];
+  const lines = [];
+  const rawLines = lrcText.split(/\r?\n/);
+  for (const raw of rawLines) {
+    const timeRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+    const timestamps = [];
+    let match;
+    while ((match = timeRegex.exec(raw)) !== null) {
+      const mins = parseInt(match[1], 10);
+      const secs = parseInt(match[2], 10);
+      const fracStr = match[3] || '0';
+      const frac = parseInt(fracStr.padEnd(3, '0').slice(0, 3), 10) / 1000;
+      timestamps.push(mins * 60 + secs + frac);
+    }
+    if (!timestamps.length) continue;
+    const text = raw.replace(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g, '').trim();
+    // Treat pure music-note / intro / instrumental / LRC credit metadata markers as empty
+    const isNonVocal =
+      !text ||
+      /^[♪♫•·.\-_\s~～]+$/.test(text) ||
+      /^[\(\[（【](intro|outro|instrumental|music|interlude|solo|break|chorus|verse\s*\d*|間奏|前奏|後奏|간주)[\)\]）】]$/i.test(text) ||
+      /^(作词|作曲|编曲|词|曲|制作人|演唱|作詞|作曲|編曲|lyrics?\s*by|composed\s*by|arranged\s*by|produced\s*by)\s*[:：]/i.test(text);
+    for (const time of timestamps) {
+      lines.push({ time, text: isNonVocal ? '' : text });
+    }
+  }
+  lines.sort((a, b) => a.time - b.time);
+  return lines;
+}
+
+function normalizeForMatch(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/[\s\-–—_'"`.,!?()（）\[\]【】「」『』]+/g, '')
+    .trim();
+}
+
+function scoreLrcCandidate(candidate, parsed, targetDuration) {
+  let score = 0;
+  const candTrack = normalizeForMatch(candidate.trackName);
+  const candArtist = normalizeForMatch(candidate.artistName);
+  const wantTrack = normalizeForMatch(parsed.track);
+  const wantArtist = normalizeForMatch(parsed.artist);
+
+  if (wantTrack && candTrack) {
+    if (candTrack === wantTrack) score += 100;
+    else if (candTrack.includes(wantTrack) || wantTrack.includes(candTrack)) score += 65;
+  }
+  if (wantArtist && candArtist) {
+    if (candArtist === wantArtist) score += 60;
+    else if (candArtist.includes(wantArtist) || wantArtist.includes(candArtist)) score += 40;
+  }
+
+  if (Number.isFinite(targetDuration) && targetDuration > 15 && Number.isFinite(candidate.duration)) {
+    const diff = Math.abs(candidate.duration - targetDuration);
+    if (diff <= 3) score += 50;
+    else if (diff <= 10) score += 35;
+    else if (diff <= 25) score += 15;
+    else if (diff > 60) score -= 40;
+  }
+
+  // Prefer entries with actual multi-line synced lyrics
+  const lineCount = (candidate.syncedLyrics || '').split('\n').length;
+  if (lineCount >= 8) score += 10;
+
+  return score;
+}
+
+function pickBestLrcCandidate(results, parsed, targetDuration) {
+  if (!Array.isArray(results) || !results.length) return null;
+  const synced = results.filter(
+    (r) => r && typeof r.syncedLyrics === 'string' && r.syncedLyrics.trim().length > 20
+  );
+  if (!synced.length) return null;
+
+  synced.sort((a, b) => scoreLrcCandidate(b, parsed, targetDuration) - scoreLrcCandidate(a, parsed, targetDuration));
+  return synced[0];
+}
+
+async function queryLrclib(attempt) {
+  let url = '';
+  if (attempt.type === 'structured') {
+    const params = new URLSearchParams();
+    params.set('track_name', attempt.track);
+    if (attempt.artist) params.set('artist_name', attempt.artist);
+    url = `https://lrclib.net/api/search?${params.toString()}`;
+  } else {
+    if (!attempt.q || attempt.q.length < 2) return [];
+    url = `https://lrclib.net/api/search?q=${encodeURIComponent(attempt.q)}`;
+  }
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json' }
+  });
+  if (!res.ok) return [];
+  const json = await res.json();
+  return Array.isArray(json) ? json : [];
+}
+
+async function fetchSyncedLyrics(rawTitle, duration, channelName = '') {
+  const key = `${(rawTitle || '').trim().toLowerCase()}|${(channelName || '').trim().toLowerCase()}|${Math.round(duration || 0)}`;
+  if (lyricsCache.has(key)) {
+    return lyricsCache.get(key);
+  }
+
+  const { parsed, attempts } = buildSearchAttempts(rawTitle, channelName);
+  if (!attempts.length) {
+    return { found: false, lines: [] };
+  }
+
+  let best = null;
+  let bestScore = -999;
+  try {
+    for (const attempt of attempts) {
+      const results = await queryLrclib(attempt);
+      const cand = pickBestLrcCandidate(results, parsed, duration);
+      if (cand) {
+        const sc = scoreLrcCandidate(cand, parsed, duration);
+        if (sc > bestScore) {
+          best = cand;
+          bestScore = sc;
+        }
+        // Good enough match — stop querying early for zero lag
+        if (sc >= 100) break;
+      }
+    }
+  } catch (_err) {
+    return { found: false, lines: [] };
+  }
+
+  const parsedLines = best ? parseLrc(best.syncedLyrics) : [];
+  const hasRealLines = parsedLines.some((l) => l.text && l.text.trim());
+
+  const result = best && hasRealLines
+    ? {
+        found: true,
+        trackName: best.trackName || parsed.track || parsed.full,
+        artistName: best.artistName || parsed.artist || '',
+        trackDuration: Number.isFinite(best.duration) ? best.duration : 0,
+        lines: parsedLines
+      }
+    : { found: false, lines: [] };
+
+  if (lyricsCache.size >= LYRICS_CACHE_MAX) {
+    const oldestKey = lyricsCache.keys().next().value;
+    lyricsCache.delete(oldestKey);
+  }
+  lyricsCache.set(key, result);
+  return result;
+}
+
 // ---------------------------------------------------------------------------
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   (async () => {
@@ -829,13 +1393,22 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           break;
         }
         case 'FETCH_AUDIO': {
-          const dataUrl = await fetchAudioDataUrl(message.word || '', message.audioUrl || '');
+          const dataUrl = await fetchAudioDataUrl(message.word || '', message.audioUrl || '', message.lang || 'en');
           sendResponse({ ok: true, data: { dataUrl } });
           break;
         }
         case 'SEARCH_WORD_IMAGES': {
           const urls = await searchWordImages(message.word || '');
           sendResponse({ ok: true, data: { urls } });
+          break;
+        }
+        case 'FETCH_LYRICS': {
+          const data = await fetchSyncedLyrics(
+            message.title || '',
+            message.duration || 0,
+            message.channelName || ''
+          );
+          sendResponse({ ok: true, data });
           break;
         }
         case 'ANKI_CHECK': {
@@ -899,6 +1472,8 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             phonetic: p.phonetic || '',
             partOfSpeech: p.partOfSpeech || '',
             englishDefinition: p.definition || '',
+            detectedLang: p.detectedLang || '',
+            germanArticle: p.germanArticle || '',
             sentence: p.sentence || '',
             audioUrl: p.audioUrl || '',
             videoTitle: p.pageTitle || '',
@@ -963,72 +1538,49 @@ async function lookupReadingSelection({ text, targetLang = 'th' }) {
     return READING_CACHE.get(cacheKey);
   }
 
-  const isSingleWord = !/\s/.test(trimmed) && /^[a-zA-Z'-]+$/.test(trimmed);
+  const isSingleWord = !/\s/.test(trimmed) && /^[\p{L}'’-]+$/u.test(trimmed);
+  const isEnglishWord = isSingleWord && isAsciiEnglishWord(trimmed);
+  const maybeGerman = isSingleWord && hasGermanChars(trimmed);
 
-  const trPromise = (async () => {
-    try {
-      const url =
-        'https://translate.googleapis.com/translate_a/single?client=gtx' +
-        `&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&dt=bd&q=${encodeURIComponent(trimmed)}`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const data = await res.json();
-        const translated = Array.isArray(data?.[0])
-          ? data[0].map((p) => p?.[0] || '').join('').trim()
-          : '';
-        const googlePos = Array.isArray(data?.[1]) && data[1][0]?.[0] ? String(data[1][0][0]) : '';
-        if (translated) return { translated, googlePos };
+  const trPromise = translateGoogleRich(trimmed, targetLang, maybeGerman ? 'de' : 'auto');
+
+  const dictPromise = isEnglishWord && !maybeGerman
+    ? lookupEnglishDict(trimmed).catch(() => null)
+    : maybeGerman
+      ? lookupGermanWiktionary(trimmed).catch(() => null)
+      : Promise.resolve(null);
+
+  let [tr, dict] = await Promise.all([trPromise, dictPromise]);
+  if (!dict && isSingleWord && (tr.detectedLang === 'de' || isEnglishWord)) {
+    const deDict = await lookupGermanWiktionary(trimmed).catch(() => null);
+    if (deDict) {
+      dict = deDict;
+      if (tr.detectedLang !== 'de') {
+        const deTr = await translateGoogleRich(trimmed, targetLang, 'de');
+        if (deTr.translation) tr = { ...deTr, detectedLang: 'de' };
       }
-    } catch {
-      // Fallback to MyMemory
     }
-    const pair = targetLang === 'en' ? 'th|en' : 'en|th';
-    const res = await fetch(
-      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(trimmed)}&langpair=${encodeURIComponent(pair)}`
-    );
-    const data = res.ok ? await res.json() : null;
-    return { translated: data?.responseData?.translatedText || '', googlePos: '' };
-  })();
+  }
 
-  const dictPromise = isSingleWord
-    ? (async () => {
-        try {
-          const clean = trimmed.toLowerCase().replace(/^[^a-z'-]+|[^a-z'-]+$/gi, '');
-          const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(clean)}`);
-          if (!res.ok) return null;
-          const entries = await res.json();
-          const entry = Array.isArray(entries) ? entries[0] : null;
-          if (!entry) return null;
-          let phonetic = entry.phonetic || '';
-          let audioUrl = '';
-          for (const p of entry.phonetics || []) {
-            if (!phonetic && p?.text) phonetic = p.text;
-            if (!audioUrl && p?.audio) audioUrl = p.audio.startsWith('//') ? `https:${p.audio}` : p.audio;
-          }
-          const m = entry.meanings?.[0];
-          return {
-            phonetic,
-            audioUrl,
-            partOfSpeech: m?.partOfSpeech || '',
-            definition: m?.definitions?.[0]?.definition || ''
-          };
-        } catch {
-          return null;
-        }
-      })()
-    : Promise.resolve(null);
+  const isGerman = maybeGerman || tr.detectedLang === 'de' || Boolean(dict?.germanArticle);
+  const rawPos = dict?.partOfSpeech || tr.partOfSpeech || '';
+  const germanArticle = dict?.germanArticle || '';
+  const phoneticParts = [];
+  if (germanArticle) phoneticParts.push(`${germanArticle} ${trimmed}`);
+  if (dict?.phonetic) phoneticParts.push(dict.phonetic);
+  else if (tr.romanization && !isGerman) phoneticParts.push(tr.romanization);
 
-  const [tr, dict] = await Promise.all([trPromise, dictPromise]);
-  const rawPos = dict?.partOfSpeech || tr.googlePos || '';
   const result = {
     text: trimmed,
     targetLang,
-    translation: tr.translated || '',
+    detectedLang: isGerman ? 'de' : (tr.detectedLang || (isEnglishWord ? 'en' : 'auto')),
+    germanArticle,
+    translation: tr.translation || '',
     partOfSpeech: rawPos,
     posShort: formatPosShort(rawPos),
-    phonetic: dict?.phonetic || '',
+    phonetic: phoneticParts.join(' · '),
     audioUrl: dict?.audioUrl || '',
-    definition: dict?.definition || '',
+    definition: dict?.englishDefinition || dict?.definition || '',
     isSingleWord
   };
 
