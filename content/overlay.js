@@ -335,27 +335,28 @@
       .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active {
         font-weight: 700;
         letter-spacing: -0.015em;
-        line-height: 1.38;
-        animation: smAmSlideUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+        line-height: 1.42;
+        animation: smAmSlideUp 0.52s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
 
-      /* Exact Apple Music Sing left-to-right gradient sweep across every character */
+      /* Exact Apple Music Sing slow left-to-right gradient sweep + silky up/down float */
       .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active .sm-word {
+        display: inline-block;
         background-image: linear-gradient(
           90deg,
           #ffffff 0%,
-          #ffffff var(--am-fill, -14%),
-          rgba(255, 255, 255, 0.36) calc(var(--am-fill, -14%) + 16%),
-          rgba(255, 255, 255, 0.36) 100%
+          #ffffff var(--am-fill, -24%),
+          rgba(255, 255, 255, 0.34) calc(var(--am-fill, -24%) + 28%),
+          rgba(255, 255, 255, 0.34) 100%
         );
         -webkit-background-clip: text;
         background-clip: text;
         color: transparent;
         -webkit-text-fill-color: transparent;
-        transform: translateY(var(--am-y, 0px));
+        transform: translate3d(0, var(--am-y, 0px), 0) scale(var(--am-sc, 1));
         filter: var(--am-glow, none);
-        transition: transform 0.12s ease;
-        will-change: background-image, transform;
+        transition: none;
+        will-change: transform, background-image;
       }
 
       .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active .sm-word:hover,
@@ -1492,15 +1493,23 @@
     for (const btn of amWordEls) {
       const pStart = parseFloat(btn.dataset.pStart || '0');
       const pEnd = parseFloat(btn.dataset.pEnd || '1');
-      const span = Math.max(0.02, pEnd - pStart);
+      const span = Math.max(0.03, pEnd - pStart);
       const local = Math.max(0, Math.min(1, (progress - pStart) / span));
-      // Smooth left-to-right gradient fill (-16% -> 106%) across the letters of the word
-      const fillPct = -16 + local * 122;
-      const y = local > 0 && local < 1 ? -Math.sin(local * Math.PI) * 1.1 : 0;
+
+      // Silky left-to-right gradient fill (-28% -> 108%) with soft 28% feather
+      const fillPct = -28 + local * 136;
+
+      // Smooth Apple Music up-and-down wave (lifts -3.2px & scales 1.045x at peak, then settles gently)
+      const wave = local > 0 && local < 1 ? Math.sin(local * Math.PI) : 0;
+      const y = -wave * 3.2;
+      const sc = 1 + wave * 0.045;
+
       btn.style.setProperty('--am-fill', `${fillPct.toFixed(1)}%`);
       btn.style.setProperty('--am-y', `${y.toFixed(2)}px`);
-      if (local > 0.04 && local < 0.96) {
-        btn.style.setProperty('--am-glow', 'drop-shadow(0 0 10px rgba(255, 255, 255, 0.42))');
+      btn.style.setProperty('--am-sc', sc.toFixed(4));
+      if (wave > 0.08) {
+        const glowAlpha = (0.18 + wave * 0.34).toFixed(2);
+        btn.style.setProperty('--am-glow', `drop-shadow(0 0 12px rgba(255, 255, 255, ${glowAlpha}))`);
       } else {
         btn.style.removeProperty('--am-glow');
       }

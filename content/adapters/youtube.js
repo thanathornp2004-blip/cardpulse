@@ -508,10 +508,9 @@
         }
       }
 
-      // Clamp sweep duration so very long gaps don't make a short lyric crawl unnaturally
-      const rawDur = Math.max(0.6, nextTime - line.time);
-      const naturalMax = Math.max(2.2, Math.min(7.5, activeText.length * 0.11));
-      const sweepDur = Math.min(rawDur, naturalMax);
+      // Let the sweep glide slowly across the real duration of the sung line (not rushed)
+      const rawDur = Math.max(0.8, nextTime - line.time);
+      const sweepDur = Math.min(rawDur * 0.94, 9.5);
       const progress = Math.max(0, Math.min(1, (t - line.time) / sweepDur));
 
       return {
