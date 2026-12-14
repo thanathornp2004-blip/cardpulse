@@ -4,6 +4,7 @@
 const DEFAULT_SETTINGS = {
   enabled: true,
   readingEnabled: true,
+  duolingoEnabled: true,
   uiLang: 'en', // 'en' | 'th'
   autoPause: true,
   imageMode: 'word', // 'word' | 'screenshot' | 'none'
@@ -324,15 +325,17 @@ function buildGermanGrammarHtml(payload) {
   if (!['der', 'die', 'das'].includes(article)) return '';
 
   const palette = {
-    der: { bg: 'rgba(56,189,248,0.16)', border: '#38bdf8', label: 'Maskulin (เพศชาย)' },
-    die: { bg: 'rgba(244,114,182,0.16)', border: '#f472b6', label: 'Feminin (เพศหญิง)' },
-    das: { bg: 'rgba(74,222,128,0.16)', border: '#4ade80', label: 'Neutrum (เพศกลาง)' }
+    der: { icon: '🔵', bg: 'rgba(56,189,248,0.16)', border: '#38bdf8', label: 'Maskulin (เพศชาย)' },
+    die: { icon: '🔴', bg: 'rgba(244,114,182,0.16)', border: '#f472b6', label: 'Feminin (เพศหญิง)' },
+    das: { icon: '🟢', bg: 'rgba(74,222,128,0.16)', border: '#4ade80', label: 'Neutrum (เพศกลาง)' }
   }[article];
 
+  const pluralText = payload.germanPlural ? ` <span style="color:#94a3b8;">(${escapeHtml(payload.germanPlural)})</span>` : '';
+
   return `
-    <div style="margin-top:10px;padding:9px 11px;border-radius:8px;background:${palette.bg};border-left:3px solid ${palette.border};text-align:left;font-size:0.88em;line-height:1.5;">
-      <div style="font-weight:700;color:${palette.border};margin-bottom:2px;">Deutsch Artikel · ${escapeHtml(palette.label)}</div>
-      <div><b>${escapeHtml(article)}</b> ${escapeHtml(payload.word || '')}</div>
+    <div style="margin-top:10px;padding:9px 11px;border-radius:8px;background:${palette.bg};border-left:3px solid ${palette.border};text-align:left;font-size:0.92em;line-height:1.5;">
+      <div style="font-weight:700;color:${palette.border};margin-bottom:3px;">${palette.icon} ${escapeHtml(article)} · ${escapeHtml(palette.label)}</div>
+      <div style="font-size:1.05em;"><b>${escapeHtml(article)} ${escapeHtml(payload.word || '')}</b>${pluralText}</div>
     </div>
   `.trim();
 }
@@ -769,6 +772,44 @@ function hasGermanChars(word) {
   return /[äöüßÄÖÜ]/.test(String(word || ''));
 }
 
+function applyGermanUmlaut(word) {
+  // Umlaut the last umlautable vowel/diphthong (au -> äu, a -> ä, o -> ö, u -> ü)
+  return String(word || '').replace(/(au|[aou])([^aouäöü]*)$/i, (m, v, tail) => {
+    const map = { au: 'äu', Au: 'Äu', a: 'ä', A: 'Ä', o: 'ö', O: 'Ö', u: 'ü', U: 'Ü' };
+    return (map[v] || v) + tail;
+  });
+}
+
+function parseGermanPluralFromTemplate(lemma, templateBody) {
+  if (!lemma || !templateBody) return '';
+  // Template format: {{de-noun|gender,genitive,plural|...}} e.g. "n,,^er" or "f,^e" or "m,s,^" or "f,-"
+  const head = templateBody.split('|')[0] || '';
+  const parts = head.split(',');
+  let plSpec = parts.length >= 3 ? parts[2] : parts.length === 2 ? parts[1] : '';
+  plSpec = plSpec.split(':')[0].replace(/\[[^\]]*\]/g, '').trim();
+  if (plSpec === '-') return '';
+  if (!plSpec) {
+    const g = (parts[0] || '').trim().toLowerCase();
+    if (g === 'f' && /e$/i.test(lemma)) return `die ${lemma}n`;
+    return '';
+  }
+
+  // Common Wiktionary shorthand: ^er (umlaut + er), ^e (umlaut + e), ^ (umlaut only), n, en, s, e, er
+  if (plSpec === '^') {
+    return `die ${applyGermanUmlaut(lemma)}`;
+  }
+  if (plSpec.startsWith('^')) {
+    return `die ${applyGermanUmlaut(lemma)}${plSpec.slice(1)}`;
+  }
+  if (/^(e|en|n|s|er|nen|ien)$/i.test(plSpec)) {
+    return `die ${lemma}${plSpec}`;
+  }
+  if (/^[A-ZÄÖÜ]/.test(plSpec)) {
+    return `die ${plSpec}`;
+  }
+  return '';
+}
+
 async function lookupGermanWiktionary(word) {
   const clean = String(word || '').trim();
   if (!clean || clean.length > 45 || /\s/.test(clean)) return null;
@@ -791,6 +832,7 @@ async function lookupGermanWiktionary(word) {
       let englishDefinition = '';
       const posSet = new Set();
       let germanArticle = '';
+      let germanPlural = '';
 
       if (defRes.status === 'fulfilled' && defRes.value.ok) {
         const data = await defRes.value.json();
@@ -815,23 +857,26 @@ async function lookupGermanWiktionary(word) {
         }
       }
 
-      // Extract exact German grammatical gender (der/die/das) from {{de-noun|m/f/n...}}
+      // Extract exact German grammatical gender (der/die/das) & plural from {{de-noun|...}}
       if (wikiRes.status === 'fulfilled' && wikiRes.value.ok) {
         const wData = await wikiRes.value.json();
         const pages = Object.values(wData?.query?.pages || {});
         const wikitext = pages[0]?.revisions?.[0]?.slots?.main?.['*'] || '';
-        const deNounMatch = wikitext.match(/\{\{de-noun\|([^}|]+)/);
+        const deNounMatch = wikitext.match(/\{\{de-noun\|([^}]+)\}\}/);
         if (deNounMatch) {
-          const g = deNounMatch[1].trim().toLowerCase();
+          const body = deNounMatch[1].trim();
+          const g = (body.split(/[|,]/)[0] || '').trim().toLowerCase();
           if (g.startsWith('m')) germanArticle = 'der';
           else if (g.startsWith('f')) germanArticle = 'die';
           else if (g.startsWith('n')) germanArticle = 'das';
+          germanPlural = parseGermanPluralFromTemplate(term, body);
         }
       }
 
       if (partOfSpeech || englishDefinition || germanArticle) {
         return {
           germanArticle,
+          germanPlural,
           partOfSpeech,
           allPartsOfSpeech: Array.from(posSet),
           englishDefinition
@@ -902,8 +947,11 @@ async function lookupWord(word) {
   }
 
   const germanArticle = deDict?.germanArticle || '';
+  const germanPlural = deDict?.germanPlural || '';
   const phoneticParts = [];
-  if (germanArticle) phoneticParts.push(`${germanArticle} ${word}`);
+  if (germanArticle) {
+    phoneticParts.push(germanPlural ? `${germanArticle} ${word} (${germanPlural})` : `${germanArticle} ${word}`);
+  }
   if (dict.phonetic) phoneticParts.push(dict.phonetic);
   else if (rich.romanization && !isGerman) phoneticParts.push(rich.romanization);
 
@@ -914,6 +962,7 @@ async function lookupWord(word) {
     audioUrl: dict.audioUrl || '',
     detectedLang: isGerman ? 'de' : (rich.detectedLang || (isEnglish ? 'en' : 'auto')),
     germanArticle,
+    germanPlural,
     partOfSpeech: dict.partOfSpeech || rich.partOfSpeech || allPartsOfSpeech[0] || '',
     allPartsOfSpeech,
     englishDefinition: dict.englishDefinition || ''
@@ -1474,6 +1523,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
             englishDefinition: p.definition || '',
             detectedLang: p.detectedLang || '',
             germanArticle: p.germanArticle || '',
+            germanPlural: p.germanPlural || '',
             sentence: p.sentence || '',
             audioUrl: p.audioUrl || '',
             videoTitle: p.pageTitle || '',

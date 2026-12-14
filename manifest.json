@@ -76,6 +76,15 @@
     },
     {
       "matches": [
+        "https://www.duolingo.com/*"
+      ],
+      "js": [
+        "content/duolingo.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
         "http://*/*",
         "https://*/*"
       ],

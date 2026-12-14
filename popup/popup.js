@@ -2,6 +2,7 @@
 
 const optEnabled = document.getElementById('optEnabled');
 const optReadingEnabled = document.getElementById('optReadingEnabled');
+const optDuolingoEnabled = document.getElementById('optDuolingoEnabled');
 const optAutoPause = document.getElementById('optAutoPause');
 const btnUiLang = document.getElementById('btnUiLang');
 const selectImageMode = document.getElementById('selectImageMode');
@@ -32,6 +33,8 @@ const I18N = {
     videoDesc: 'YouTube CC + auto lyrics for songs',
     readingTitle: 'Web Reading Mode',
     readingDesc: 'Highlight any webpage text to translate',
+    duolingoTitle: 'Duolingo Mode (Deutsch)',
+    duolingoDesc: 'Hover words for der/die/das + plural → Anki',
     autoPauseTitle: 'Auto-pause video when hovering a word',
     guideTitle: 'Quick Guide',
     guideKey1: 'Hover / Highlight',
@@ -71,6 +74,8 @@ const I18N = {
     videoDesc: 'ซับ YouTube + ดึงเนื้อเพลงอัตโนมัติ',
     readingTitle: 'โหมดอ่านเว็บ',
     readingDesc: 'ไฮไลต์ข้อความบนเว็บเพื่อแปลทันที',
+    duolingoTitle: 'โหมด Duolingo (เยอรมัน)',
+    duolingoDesc: 'ชี้คำดูเพศ der/die/das + พหูพจน์ → Anki',
     autoPauseTitle: 'หยุดวิดีโออัตโนมัติเมื่อชี้คำศัพท์',
     guideTitle: 'วิธีใช้งานด่วน',
     guideKey1: 'ชี้คำ / ไฮไลต์',
@@ -200,6 +205,7 @@ async function saveCurrentSettings() {
     payload: {
       enabled: optEnabled.checked,
       readingEnabled: optReadingEnabled ? optReadingEnabled.checked : true,
+      duolingoEnabled: optDuolingoEnabled ? optDuolingoEnabled.checked : true,
       autoPause: optAutoPause.checked,
       imageMode,
       includeScreenshot: imageMode === 'screenshot',
@@ -331,6 +337,7 @@ async function init() {
   applyUiLang(settings.uiLang || 'en');
   optEnabled.checked = settings.enabled !== false;
   if (optReadingEnabled) optReadingEnabled.checked = settings.readingEnabled !== false;
+  if (optDuolingoEnabled) optDuolingoEnabled.checked = settings.duolingoEnabled !== false;
   optAutoPause.checked = settings.autoPause !== false;
   selectImageMode.value =
     settings.imageMode || (settings.includeScreenshot === false ? 'none' : 'word');
@@ -347,6 +354,7 @@ async function init() {
   }
   optEnabled.addEventListener('change', saveCurrentSettings);
   if (optReadingEnabled) optReadingEnabled.addEventListener('change', saveCurrentSettings);
+  if (optDuolingoEnabled) optDuolingoEnabled.addEventListener('change', saveCurrentSettings);
   optAutoPause.addEventListener('change', saveCurrentSettings);
   selectImageMode.addEventListener('change', saveCurrentSettings);
   inputAnkiUrl.addEventListener('change', () => checkAnki());
