@@ -444,6 +444,63 @@
       );
     }
 
+    getLyricsFrameState() {
+      if (!this.usingLyrics || !this.lyricsLines.length) return null;
+      const video = this.getVideo();
+      if (!video) return null;
+
+      const t = video.currentTime - this.lyricsChapterStart + this.lyricsOffset;
+      let activeIdx = -1;
+      for (let i = this.lyricsLines.length - 1; i >= 0; i--) {
+        if (this.lyricsLines[i].time <= t) {
+          activeIdx = i;
+          break;
+        }
+      }
+
+      if (activeIdx === -1) return null;
+      const line = this.lyricsLines[activeIdx];
+      const activeText = (line.text || '').trim();
+      if (!activeText) return null;
+
+      const isLastLine = activeIdx === this.lyricsLines.length - 1;
+      const maxHold = isLastLine ? 8 : 12;
+      if (t - line.time > maxHold) return null;
+
+      // Find next non-empty lyric line & its start time
+      let nextText = '';
+      let nextTime = line.time + Math.max(2.4, Math.min(6.5, activeText.length * 0.085));
+      for (let j = activeIdx + 1; j < this.lyricsLines.length; j++) {
+        if (j === activeIdx + 1) {
+          // If the immediate next entry is an instrumental/empty marker, end sweep there
+          if (!this.lyricsLines[j].text || !this.lyricsLines[j].text.trim()) {
+            nextTime = this.lyricsLines[j].time;
+          }
+        }
+        const cand = (this.lyricsLines[j].text || '').trim();
+        if (cand) {
+          nextText = cand;
+          if (j === activeIdx + 1) {
+            nextTime = this.lyricsLines[j].time;
+          }
+          break;
+        }
+      }
+
+      // Clamp sweep duration so very long gaps don't make a short lyric crawl unnaturally
+      const rawDur = Math.max(0.6, nextTime - line.time);
+      const naturalMax = Math.max(2.2, Math.min(7.5, activeText.length * 0.11));
+      const sweepDur = Math.min(rawDur, naturalMax);
+      const progress = Math.max(0, Math.min(1, (t - line.time) / sweepDur));
+
+      return {
+        lineIndex: activeIdx,
+        activeText,
+        nextText,
+        progress
+      };
+    }
+
     readCurrentLyricText() {
       if (!this.lyricsLines.length) return '';
       const video = this.getVideo();

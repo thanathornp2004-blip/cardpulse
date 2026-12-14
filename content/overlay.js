@@ -56,6 +56,10 @@
   let lastPointerY = null;
   let lastRealPointerMoveAt = 0;
   let lastSubtitleRenderAt = 0;
+  let amRafId = null;
+  let amWordEls = [];
+  let amLastLineIndex = -1;
+  let amLastNextText = '';
 
   function isSyntheticHoverAfterRender() {
     if (pointerInSub || pointerInCard || lastRealPointerMoveAt === 0) return false;
@@ -285,6 +289,80 @@
 
       .sm-punct {
         color: inherit;
+      }
+
+      /* Apple Music 2-line Smooth Realtime Lyrics Style (Music Lyrics only) */
+      @keyframes smAmSlideUp {
+        from {
+          opacity: 0.35;
+          transform: translateY(10px) scale(0.97);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0) scale(1);
+        }
+      }
+
+      @keyframes smAmNextFade {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+        to {
+          opacity: 0.46;
+          transform: translateY(0);
+        }
+      }
+
+      .sm-sub-wrap.is-apple-lyrics {
+        padding: 6px 14px;
+        border-radius: 14px;
+        transition: background-color 0.22s ease, backdrop-filter 0.22s ease;
+      }
+
+      .sm-sub-wrap.is-apple-lyrics:hover {
+        background: rgba(12, 12, 16, 0.44);
+        backdrop-filter: blur(10px);
+      }
+
+      .sm-sub-wrap.is-apple-lyrics .sm-line {
+        background: transparent;
+        padding: 0 4px;
+        border-radius: 0;
+        text-shadow: 0 2px 14px rgba(0, 0, 0, 0.88), 0 1px 3px rgba(0, 0, 0, 0.94);
+      }
+
+      .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active {
+        font-weight: 700;
+        letter-spacing: -0.015em;
+        line-height: 1.38;
+        animation: smAmSlideUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active .sm-word {
+        opacity: var(--am-op, 0.45);
+        transform: translateY(var(--am-y, 0px));
+        text-shadow: var(--am-glow, 0 2px 14px rgba(0, 0, 0, 0.88), 0 1px 3px rgba(0, 0, 0, 0.94));
+        transition: color 0.12s ease, background-color 0.12s ease;
+        will-change: opacity, transform;
+      }
+
+      .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active .sm-word:hover,
+      .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active .sm-word.is-active {
+        opacity: 1 !important;
+      }
+
+      .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-next {
+        font-size: 0.8em;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        margin-top: 5px;
+        opacity: 0.46;
+        animation: smAmNextFade 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+
+      .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-next:hover {
+        opacity: 0.85;
       }
 
       /* Floating compact drag/size toolbar underneath (adds 0px width to subtitle!) */
@@ -1367,6 +1445,139 @@
     activeLookupPromise = null;
   }
 
+  function stopAppleLyricsLoop() {
+    if (amRafId) {
+      cancelAnimationFrame(amRafId);
+      amRafId = null;
+    }
+    amWordEls = [];
+    amLastLineIndex = -1;
+    amLastNextText = '';
+  }
+
+  function applyAppleWordSweep(progress) {
+    if (!amWordEls.length) return;
+    for (const btn of amWordEls) {
+      const pStart = parseFloat(btn.dataset.pStart || '0');
+      const pEnd = parseFloat(btn.dataset.pEnd || '1');
+      const span = Math.max(0.02, pEnd - pStart);
+      const local = Math.max(0, Math.min(1, (progress - pStart) / span));
+      // Smooth ease-out curve for Apple Music feel
+      const eased = 1 - Math.pow(1 - local, 2);
+      const op = 0.44 + eased * 0.56;
+      const y = -eased * 0.8;
+      btn.style.setProperty('--am-op', op.toFixed(3));
+      btn.style.setProperty('--am-y', `${y.toFixed(2)}px`);
+      if (local > 0.05 && local < 0.98) {
+        btn.style.setProperty(
+          '--am-glow',
+          '0 0 16px rgba(255, 255, 255, 0.36), 0 2px 14px rgba(0, 0, 0, 0.88), 0 1px 3px rgba(0, 0, 0, 0.94)'
+        );
+      } else {
+        btn.style.removeProperty('--am-glow');
+      }
+    }
+  }
+
+  function startAppleLyricsLoop() {
+    if (amRafId) return;
+    const tick = () => {
+      if (!settings.enabled || typeof adapter.getLyricsFrameState !== 'function') {
+        amRafId = null;
+        return;
+      }
+      const frame = adapter.getLyricsFrameState();
+      if (!frame) {
+        amRafId = null;
+        return;
+      }
+      // If line changed between 80ms polls, trigger immediate re-render for zero-lag transition!
+      if (frame.lineIndex !== amLastLineIndex || frame.nextText !== amLastNextText) {
+        renderSubtitle(frame.activeText);
+      } else {
+        applyAppleWordSweep(frame.progress);
+      }
+      amRafId = requestAnimationFrame(tick);
+    };
+    amRafId = requestAnimationFrame(tick);
+  }
+
+  function buildInteractiveLineRow(lineText, rowClass, collectSweepWords = false) {
+    const rowEl = document.createElement('span');
+    rowEl.className = rowClass ? `sm-line-row ${rowClass}` : 'sm-line-row';
+
+    const lineEl = document.createElement('span');
+    lineEl.className = 'sm-line';
+
+    const tokens = tokenizeSubtitleLine(lineText);
+    const createdWords = [];
+    for (const { text: token, isWord } of tokens) {
+      if (isWord) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'sm-word';
+        if (savedWordsInSession.has(token.toLowerCase())) {
+          btn.classList.add('is-saved');
+        }
+        btn.textContent = token;
+        btn.dataset.word = token;
+
+        const activateWordHover = () => {
+          pointerInSub = true;
+          cancelClose();
+          if (settings.autoPause && !isDragging) {
+            if (adapter.pause()) pausedByHover = true;
+          }
+          handleWordInterest(token, btn);
+        };
+
+        btn.addEventListener('pointerenter', () => {
+          if (isSyntheticHoverAfterRender()) return;
+          activateWordHover();
+        });
+
+        btn.addEventListener('pointermove', () => {
+          lastRealPointerMoveAt = performance.now();
+          if (settings.autoPause && !isDragging) {
+            if (adapter.pause()) pausedByHover = true;
+          }
+          if (activeWord === token && cardEl && cardEl.classList.contains('is-open')) return;
+          activateWordHover();
+        });
+
+        btn.addEventListener('dblclick', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          handleDoubleClickToAnki(token, btn);
+        });
+
+        lineEl.appendChild(btn);
+        if (collectSweepWords) createdWords.push(btn);
+      } else {
+        const span = document.createElement('span');
+        span.className = 'sm-punct';
+        span.textContent = token;
+        lineEl.appendChild(span);
+      }
+    }
+
+    if (collectSweepWords && createdWords.length) {
+      const weights = createdWords.map((b) => Math.max(2, (b.textContent || '').length));
+      const totalWeight = weights.reduce((a, b) => a + b, 0) || 1;
+      let acc = 0;
+      for (let i = 0; i < createdWords.length; i++) {
+        const w = weights[i] / totalWeight;
+        createdWords[i].dataset.pStart = acc.toFixed(4);
+        acc += w;
+        createdWords[i].dataset.pEnd = acc.toFixed(4);
+      }
+      amWordEls = createdWords;
+    }
+
+    rowEl.appendChild(lineEl);
+    return rowEl;
+  }
+
   function renderSubtitle(text) {
     lastSubtitleRenderAt = performance.now();
     currentSentence = text.replace(/\n+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -1386,6 +1597,8 @@
 
     subTextEl.textContent = '';
     if (!text) {
+      stopAppleLyricsLoop();
+      subWrapEl.classList.remove('is-apple-lyrics');
       subWrapEl.classList.add('is-empty');
       pointerInSub = false;
       closeCardImmediate();
@@ -1394,78 +1607,42 @@
 
     subWrapEl.classList.remove('is-empty');
 
+    const isLyrics = typeof adapter.hasActiveLyrics === 'function' && adapter.hasActiveLyrics();
     if (subWrapEl._lyricsSyncWrap) {
-      const isLyrics = typeof adapter.hasActiveLyrics === 'function' && adapter.hasActiveLyrics();
       subWrapEl._lyricsSyncWrap.style.display = isLyrics ? 'inline-flex' : 'none';
       if (isLyrics && typeof adapter.getLyricsOffset === 'function' && subWrapEl._updateSyncLabel) {
         subWrapEl._updateSyncLabel(adapter.getLyricsOffset());
       }
     }
 
-    const lines = text.split('\n');
     const frag = document.createDocumentFragment();
+    const amFrame = isLyrics && typeof adapter.getLyricsFrameState === 'function'
+      ? adapter.getLyricsFrameState()
+      : null;
 
-    for (const line of lines) {
-      const rowEl = document.createElement('span');
-      rowEl.className = 'sm-line-row';
+    if (amFrame) {
+      subWrapEl.classList.add('is-apple-lyrics');
+      amLastLineIndex = amFrame.lineIndex;
+      amLastNextText = amFrame.nextText || '';
+      amWordEls = [];
 
-      const lineEl = document.createElement('span');
-      lineEl.className = 'sm-line';
-
-      const tokens = tokenizeSubtitleLine(line);
-      for (const { text: token, isWord } of tokens) {
-        if (isWord) {
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'sm-word';
-          if (savedWordsInSession.has(token.toLowerCase())) {
-            btn.classList.add('is-saved');
-          }
-          btn.textContent = token;
-          btn.dataset.word = token;
-
-          const activateWordHover = () => {
-            pointerInSub = true;
-            cancelClose();
-            if (settings.autoPause && !isDragging) {
-              if (adapter.pause()) pausedByHover = true;
-            }
-            handleWordInterest(token, btn);
-          };
-
-          btn.addEventListener('pointerenter', () => {
-            if (isSyntheticHoverAfterRender()) return;
-            activateWordHover();
-          });
-
-          btn.addEventListener('pointermove', () => {
-            lastRealPointerMoveAt = performance.now();
-            if (settings.autoPause && !isDragging) {
-              if (adapter.pause()) pausedByHover = true;
-            }
-            if (activeWord === token && cardEl && cardEl.classList.contains('is-open')) return;
-            activateWordHover();
-          });
-
-          btn.addEventListener('dblclick', (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            handleDoubleClickToAnki(token, btn);
-          });
-
-          lineEl.appendChild(btn);
-        } else {
-          const span = document.createElement('span');
-          span.className = 'sm-punct';
-          span.textContent = token;
-          lineEl.appendChild(span);
-        }
+      frag.appendChild(buildInteractiveLineRow(amFrame.activeText, 'is-am-active', true));
+      if (amFrame.nextText) {
+        frag.appendChild(buildInteractiveLineRow(amFrame.nextText, 'is-am-next', false));
       }
-      rowEl.appendChild(lineEl);
-      frag.appendChild(rowEl);
+      subTextEl.appendChild(frag);
+      applyAppleWordSweep(amFrame.progress);
+      startAppleLyricsLoop();
+    } else {
+      stopAppleLyricsLoop();
+      subWrapEl.classList.remove('is-apple-lyrics');
+      const lines = text.split('\n');
+      for (const line of lines) {
+        frag.appendChild(buildInteractiveLineRow(line, '', false));
+      }
+      subTextEl.appendChild(frag);
     }
 
-    subTextEl.appendChild(frag);
     if (syncPanelOpen) {
       renderSyncPanel();
     }
