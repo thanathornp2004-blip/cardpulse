@@ -1302,7 +1302,18 @@ function normalizeForMatch(str) {
     .trim();
 }
 
-function scoreLrcCandidate(candidate, parsed, targetDuration) {
+function detectExpectedMusicScript(rawTitle, channelName) {
+  const combined = `${rawTitle || ''} ${channelName || ''}`;
+  if (/[\uAC00-\uD7AF]/.test(combined) || /\b(hybe|smtown|jyp|yg\s*entertainment|1thek|stone\s*music|kq\s*entertainment|starship|theblacklabel|genie\s*music|cube\s*entertainment)\b/i.test(combined)) {
+    return 'ko';
+  }
+  if (/[\u3040-\u30FF]/.test(combined) || /\b(the\s*first\s*take|avex|sony\s*music\s*\(japan\)|toy'?s\s*factory|yoasobi|kenshi\s*yonezu|fujii\s*kaze|vaundy|king\s*gnu|radwimps|aimyon|ado)\b/i.test(combined)) {
+    return 'ja';
+  }
+  return '';
+}
+
+function scoreLrcCandidate(candidate, parsed, targetDuration, expectedScript = '') {
   let score = 0;
   const candTrack = normalizeForMatch(candidate.trackName);
   const candArtist = normalizeForMatch(candidate.artistName);
@@ -1326,14 +1337,22 @@ function scoreLrcCandidate(candidate, parsed, targetDuration) {
     else if (diff > 60) score -= 40;
   }
 
+  // Strongly prefer native Japanese (日本語) or Korean (한국어) lyrics when detected as JP/KR song
+  const lyricsText = candidate.syncedLyrics || '';
+  if (expectedScript === 'ja' && /[\u3040-\u30FF]/.test(lyricsText)) {
+    score += 55;
+  } else if (expectedScript === 'ko' && /[\uAC00-\uD7AF]/.test(lyricsText)) {
+    score += 55;
+  }
+
   // Prefer entries with actual multi-line synced lyrics
-  const lineCount = (candidate.syncedLyrics || '').split('\n').length;
+  const lineCount = lyricsText.split('\n').length;
   if (lineCount >= 8) score += 10;
 
   return score;
 }
 
-function pickBestLrcCandidate(results, parsed, targetDuration) {
+function pickBestLrcCandidate(results, parsed, targetDuration, expectedScript = '') {
   if (!Array.isArray(results) || !results.length) return null;
   const synced = results.filter((r) => {
     if (!r || typeof r.syncedLyrics !== 'string' || r.syncedLyrics.trim().length <= 20) return false;
@@ -1345,7 +1364,11 @@ function pickBestLrcCandidate(results, parsed, targetDuration) {
   });
   if (!synced.length) return null;
 
-  synced.sort((a, b) => scoreLrcCandidate(b, parsed, targetDuration) - scoreLrcCandidate(a, parsed, targetDuration));
+  synced.sort(
+    (a, b) =>
+      scoreLrcCandidate(b, parsed, targetDuration, expectedScript) -
+      scoreLrcCandidate(a, parsed, targetDuration, expectedScript)
+  );
   return synced[0];
 }
 
@@ -1379,20 +1402,21 @@ async function fetchSyncedLyrics(rawTitle, duration, channelName = '') {
     return { found: false, lines: [] };
   }
 
+  const expectedScript = detectExpectedMusicScript(rawTitle, channelName);
   let best = null;
   let bestScore = -999;
   try {
     for (const attempt of attempts) {
       const results = await queryLrclib(attempt);
-      const cand = pickBestLrcCandidate(results, parsed, duration);
+      const cand = pickBestLrcCandidate(results, parsed, duration, expectedScript);
       if (cand) {
-        const sc = scoreLrcCandidate(cand, parsed, duration);
+        const sc = scoreLrcCandidate(cand, parsed, duration, expectedScript);
         if (sc > bestScore) {
           best = cand;
           bestScore = sc;
         }
         // Good enough match — stop querying early for zero lag
-        if (sc >= 100) break;
+        if (sc >= (expectedScript ? 150 : 100)) break;
       }
     }
   } catch (_err) {
