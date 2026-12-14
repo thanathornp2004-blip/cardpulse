@@ -708,7 +708,7 @@
       }
 
       .sm-sync-pill.is-visible {
-        display: inline-flex;
+        display: none;
       }
 
       .sm-sync-pill:hover,
