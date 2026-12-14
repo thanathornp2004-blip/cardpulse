@@ -1335,9 +1335,14 @@ function scoreLrcCandidate(candidate, parsed, targetDuration) {
 
 function pickBestLrcCandidate(results, parsed, targetDuration) {
   if (!Array.isArray(results) || !results.length) return null;
-  const synced = results.filter(
-    (r) => r && typeof r.syncedLyrics === 'string' && r.syncedLyrics.trim().length > 20
-  );
+  const synced = results.filter((r) => {
+    if (!r || typeof r.syncedLyrics !== 'string' || r.syncedLyrics.trim().length <= 20) return false;
+    // Reject mismatched versions (e.g. Live / Reaction / Interview) when duration differs by > 45s
+    if (Number.isFinite(targetDuration) && targetDuration > 15 && Number.isFinite(r.duration)) {
+      if (Math.abs(r.duration - targetDuration) > 45) return false;
+    }
+    return true;
+  });
   if (!synced.length) return null;
 
   synced.sort((a, b) => scoreLrcCandidate(b, parsed, targetDuration) - scoreLrcCandidate(a, parsed, targetDuration));

@@ -11,7 +11,7 @@
       this.onSubtitleCallback = null;
       this.onNavigateCallback = null;
       this.onLyricsStateCallback = null;
-      this.defaultLyricsOffset = 0.0;
+      this.defaultLyricsOffset = -0.25;
       this.lyricsLines = [];
       this.lyricsTrackName = '';
       this.lyricsArtistName = '';
