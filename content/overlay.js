@@ -329,7 +329,7 @@
         background: transparent;
         padding: 0 4px;
         border-radius: 0;
-        text-shadow: 0 2px 14px rgba(0, 0, 0, 0.88), 0 1px 3px rgba(0, 0, 0, 0.94);
+        filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.85));
       }
 
       .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active {
@@ -339,30 +339,62 @@
         animation: smAmSlideUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
 
+      /* Exact Apple Music Sing left-to-right gradient sweep across every character */
       .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active .sm-word {
-        opacity: var(--am-op, 0.45);
+        background-image: linear-gradient(
+          90deg,
+          #ffffff 0%,
+          #ffffff var(--am-fill, -14%),
+          rgba(255, 255, 255, 0.36) calc(var(--am-fill, -14%) + 16%),
+          rgba(255, 255, 255, 0.36) 100%
+        );
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+        -webkit-text-fill-color: transparent;
         transform: translateY(var(--am-y, 0px));
-        text-shadow: var(--am-glow, 0 2px 14px rgba(0, 0, 0, 0.88), 0 1px 3px rgba(0, 0, 0, 0.94));
-        transition: color 0.12s ease, background-color 0.12s ease;
-        will-change: opacity, transform;
+        filter: var(--am-glow, none);
+        transition: transform 0.12s ease;
+        will-change: background-image, transform;
       }
 
       .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active .sm-word:hover,
       .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active .sm-word.is-active {
-        opacity: 1 !important;
+        background-image: none;
+        background-color: rgba(255, 255, 255, 0.24);
+        -webkit-background-clip: border-box;
+        background-clip: border-box;
+        color: #ffffff;
+        -webkit-text-fill-color: #ffffff;
+      }
+
+      .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active .sm-word.is-saved {
+        background-image: none;
+        background-color: rgba(52, 211, 153, 0.22);
+        -webkit-background-clip: border-box;
+        background-clip: border-box;
+        color: #6ee7b7;
+        -webkit-text-fill-color: #6ee7b7;
+      }
+
+      .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-active .sm-punct {
+        color: rgba(255, 255, 255, 0.78);
       }
 
       .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-next {
         font-size: 0.8em;
         font-weight: 600;
         letter-spacing: -0.01em;
-        margin-top: 5px;
-        opacity: 0.46;
+        margin-top: 6px;
+        opacity: 0.44;
+        filter: blur(0.9px);
+        transition: opacity 0.2s ease, filter 0.2s ease;
         animation: smAmNextFade 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
       }
 
       .sm-sub-wrap.is-apple-lyrics .sm-line-row.is-am-next:hover {
-        opacity: 0.85;
+        opacity: 0.92;
+        filter: blur(0px);
       }
 
       /* Floating compact drag/size toolbar underneath (adds 0px width to subtitle!) */
@@ -1462,17 +1494,13 @@
       const pEnd = parseFloat(btn.dataset.pEnd || '1');
       const span = Math.max(0.02, pEnd - pStart);
       const local = Math.max(0, Math.min(1, (progress - pStart) / span));
-      // Smooth ease-out curve for Apple Music feel
-      const eased = 1 - Math.pow(1 - local, 2);
-      const op = 0.44 + eased * 0.56;
-      const y = -eased * 0.8;
-      btn.style.setProperty('--am-op', op.toFixed(3));
+      // Smooth left-to-right gradient fill (-16% -> 106%) across the letters of the word
+      const fillPct = -16 + local * 122;
+      const y = local > 0 && local < 1 ? -Math.sin(local * Math.PI) * 1.1 : 0;
+      btn.style.setProperty('--am-fill', `${fillPct.toFixed(1)}%`);
       btn.style.setProperty('--am-y', `${y.toFixed(2)}px`);
-      if (local > 0.05 && local < 0.98) {
-        btn.style.setProperty(
-          '--am-glow',
-          '0 0 16px rgba(255, 255, 255, 0.36), 0 2px 14px rgba(0, 0, 0, 0.88), 0 1px 3px rgba(0, 0, 0, 0.94)'
-        );
+      if (local > 0.04 && local < 0.96) {
+        btn.style.setProperty('--am-glow', 'drop-shadow(0 0 10px rgba(255, 255, 255, 0.42))');
       } else {
         btn.style.removeProperty('--am-glow');
       }
